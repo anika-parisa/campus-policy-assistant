@@ -1,0 +1,12 @@
+-r requirements.txt
+pandas
+numpy
+scikit-learn
+torch
+transformers
+sentence-transformers
+rank-bm25
+nltk
+pypdf
+beautifulsoup4
+accelerate
