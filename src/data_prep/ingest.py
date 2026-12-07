@@ -1,5 +1,5 @@
-"""Raw documents -> cleaned text -> cleaned_passages.csv + two chunkings.
-Raw files must be named by source ID, e.g. data/raw/DOC-003.html. To run: python -m src.data_prep.ingest"""
+#raw doc to clean text to .csv plus two chunking types
+import html
 import json
 import re
 import sys
@@ -9,11 +9,10 @@ import pandas as pd
  
 from pathlib import Path
  
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path.cwd()  # repo root
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 ID_COL = "docID"  #header of the source-ID column in data/sources.csv
-RIGHTS_COL = "reuse_note"  #reuse rights
  
 HEAD = re.compile(r"^(#+\s|\d+(\.\d+)*[.)]?\s+[A-Z]|(?i:chapter|section|article|part|clause)\s+\d+)")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
@@ -21,7 +20,9 @@ PHONE = re.compile(r"(?<![\w/])\+?\d[\d\s\-().]{7,}\d")
 DATE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}")
 MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 URL = re.compile(r"https?://\S+|www\.\S+")
- 
+TAG = re.compile(r"</?[a-zA-Z][^<>]*>")  # any leftover html tag
+MD_IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+
  
 def html_to_text(html):
     from bs4 import BeautifulSoup, NavigableString
@@ -42,9 +43,9 @@ def read_doc(path):
         pages = PdfReader(str(path)).pages
         return "\n".join(f"[[PAGE {i}]]\n{p.extract_text() or ''}" for i, p in enumerate(pages, 1))
     text = path.read_text(encoding="utf-8", errors="ignore")
-    is_html = re.search(r"<(html|body|div|p|a|h[1-6]|br|span|li|ul|table)\b", text, re.I)
+    is_html = len(TAG.findall(text)) >= 3
     return html_to_text(text) if path.suffix.lower() in (".html", ".htm") or is_html else text
- 
+
  
 def _phone(m):
     s = m.group(0)
@@ -53,13 +54,15 @@ def _phone(m):
  
  
 def scrub(text):
-    """Remove links, replace emails and phone numbers with placeholders."""
+    #anonymizing data + getting leftover html
+    text = html.unescape(text).replace("\xa0", " ").replace("\u200b", "")
+    text = TAG.sub("", text)
     text = URL.sub("", MD_LINK.sub(r"\1", text))
     return PHONE.sub(_phone, EMAIL.sub("[email]", text))
  
  
 def clean_docs(raw):
-    """Drop menus/footers/page numbers (repeated lines), then scrub personal contact details."""
+    #drop repeated lines like footers and anonymize with scrub
     n = len(raw)
     df = Counter(l for t in raw.values() for l in {x.strip() for x in t.splitlines()} if l)
     out = {}
@@ -76,7 +79,7 @@ def clean_docs(raw):
  
  
 def parse(text):
-    """Text -> paragraphs, each with page, section number and section title."""
+     #text to paragraphs
     paras, page, sec, title, buf, bpage = [], 1, 0, "", [], 1
     for line in text.splitlines() + [""]:
         m = re.fullmatch(r"\[\[PAGE (\d+)\]\]", line)
@@ -134,16 +137,16 @@ def chunk_section(name, paras, maxw=180):
  
 def main():
     srcs = pd.read_csv(DATA / "sources.csv", dtype=str).fillna("")
-    if ID_COL not in srcs:
-        sys.exit(f"set ID_COL in ingest.py; sources.csv columns are {list(srcs.columns)}")
     files = sorted(p for p in RAW.iterdir() if p.suffix.lower() in (".txt", ".html", ".htm", ".pdf"))
-    missing = [p.name for p in files if p.stem not in set(srcs[ID_COL])]
-    empty = list(srcs[srcs[RIGHTS_COL] == ""][ID_COL]) if RIGHTS_COL in srcs else []
+    print(f"reading {(DATA / 'sources.csv').resolve()}: {len(srcs)} rows, {len(files)} files in {RAW.resolve()}")
+    ids = dict(zip(srcs.file, srcs.docID))
+    missing = [p.name for p in files if p.name not in ids]
+    empty = list(srcs[(srcs.licence == "") | (srcs.reuse_note == "")].docID)
     if missing or empty:
-        sys.exit(f"sources.csv: no row for {missing}; rights empty for {empty}")
+        sys.exit(f"sources.csv: no row for {missing}; licence/reuse_note empty for {empty}")
     if len(files) < 30:
         print(f"WARNING: {len(files)} documents, the spec needs at least 30")
-    clean = clean_docs({p.stem: read_doc(p) for p in files})
+    clean = clean_docs({ids[p.name]: read_doc(p) for p in files})
     (DATA / "clean").mkdir(exist_ok=True)
     for sid, t in clean.items():
         (DATA / "clean" / f"{sid}.txt").write_text(t, encoding="utf-8")
@@ -158,8 +161,8 @@ def main():
         df.insert(0, "chunk_id", [f"{strat}-{i:04d}" for i in range(len(df))])
         df.to_csv(DATA / f"chunks_{strat}.csv", index=False, encoding="utf-8")
         print(strat, len(df), "chunks")
- 
- 
+
+
 if __name__ == "__main__":
     main()
 
