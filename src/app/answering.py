@@ -1,7 +1,7 @@
-"""I select extractive answers from retrieved policy passages and retain source provenance.
+"""Extractive answers are selected from retrieved policy passages, with source details preserved.
 
-I keep refusal calibration separate from sentence extraction because retrieval-score
-scales depend on the index and must be tuned on development data, not final tests.
+Refusal calibration was separated from sentence extraction because score scales
+vary by retrieval model. Final thresholds require tuning data, not final tests.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _terms(text: str) -> set[str]:
 
 
 def _sentences(text: str) -> list[tuple[int, int, str]]:
-    """I keep character offsets aligned with the complete original passage."""
+    """Returns character offsets relative to the original passage."""
     candidates: list[tuple[int, int, str]] = []
     for match in _SENTENCE_RE.finditer(text):
         raw = match.group()
@@ -54,10 +54,10 @@ def _lexical_support(question: str, sentence: str) -> float:
 
 
 def refuse(hits: Sequence[Hit], threshold: float) -> bool:
-    """I abstain when evidence is absent or the strongest retrieval score is too low.
+    """Returns True when evidence is missing or the strongest retrieval score is below threshold.
 
-    I do not interpret a threshold as calibrated until development experiments
-    have measured its false-answer and false-refusal trade-off.
+    Threshold calibration requires a measured false-answer versus false-refusal
+    trade-off on development data.
     """
     if not math.isfinite(float(threshold)):
         raise ValueError("The retrieval threshold must be finite.")
@@ -70,10 +70,10 @@ def refuse(hits: Sequence[Hit], threshold: float) -> bool:
 
 
 def extract_answer(question: str, hits: Sequence[Hit]) -> dict[str, Any]:
-    """I return a verbatim evidence sentence with its document and passage offsets.
+    """Selects a verbatim evidence sentence with its document and passage offsets.
 
-    This deterministic development baseline does not claim semantic entailment.
-    The final system must use Kevser's retrieval scores and tuned refusal logic.
+    This lexical baseline does not establish semantic entailment. Final retrieval
+    scores and the refusal threshold will be integrated after development tuning.
     """
     if not question or not question.strip():
         raise ValueError("The question must not be empty.")
@@ -88,7 +88,7 @@ def extract_answer(question: str, hits: Sequence[Hit]) -> dict[str, Any]:
             shared_terms = query_terms & _terms(sentence)
             if relevance <= 0 or len(shared_terms) < min(2, len(query_terms)):
                 continue
-            # I prioritize evidence wording and use result rank only to break ties.
+            # Evidence overlap was prioritised; retrieval rank breaks close scores.
             selection = relevance + 0.015 / (rank + 1)
             candidates.append((selection, relevance, -rank, start, end, sentence, hit))
 
@@ -122,7 +122,7 @@ def extract_answer(question: str, hits: Sequence[Hit]) -> dict[str, Any]:
 def answer_from_hits(
     question: str, hits: Sequence[Hit], threshold: float
 ) -> dict[str, Any]:
-    """I combine score-based refusal with a cited, verbatim candidate answer."""
+    """Combines retrieval-score refusal with a cited, verbatim candidate answer."""
     if refuse(hits, threshold):
         return {
             "answer": "", "refused": True, "refusal_message":
