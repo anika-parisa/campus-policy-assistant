@@ -84,7 +84,9 @@ def extract_answer(question: str, hits: Sequence[Hit]) -> dict[str, Any]:
             continue
         for start, end, sentence in _sentences(hit.passage.text):
             relevance = _lexical_support(question, sentence)
-            if relevance <= 0:
+            query_terms = _terms(question)
+            shared_terms = query_terms & _terms(sentence)
+            if relevance <= 0 or len(shared_terms) < min(2, len(query_terms)):
                 continue
             # I prioritize evidence wording and use result rank only to break ties.
             selection = relevance + 0.015 / (rank + 1)
