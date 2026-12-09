@@ -1,1 +1,13 @@
-run_id,owner,method,chunk_strategy,preprocessing_config,seed,split,n,recall_at_1,recall_at_3,recall_at_5,mrr,macro_f1,runtime_seconds,artifact_notes
+time,task,model,stage,seed,n,macro_f1,seconds
+2026-12-10T00:33:01,classifier,tfidf,val,0,34,0.3925,0.1
+2026-12-10T00:33:01,classifier,tfidf,val,1,34,0.3925,0.0
+2026-12-10T00:33:01,classifier,tfidf,val,2,34,0.3925,0.0
+2026-12-10T00:35:14,classifier,xlmr,val,0,34,0.446,132.7
+2026-12-10T00:37:25,classifier,xlmr,val,1,34,0.4781,131.4
+2026-12-10T00:39:31,classifier,xlmr,val,2,34,0.4444,125.4
+2026-12-10T01:07:54,classifier,tfidf,val,0,31,0.6405,0.1
+2026-12-10T01:07:54,classifier,tfidf,val,1,31,0.6405,0.0
+2026-12-10T01:07:54,classifier,tfidf,val,2,31,0.6405,0.0
+2026-12-10T01:10:37,classifier,xlmr,val,0,31,0.5435,163.0
+2026-12-10T01:13:05,classifier,xlmr,val,1,31,0.506,147.7
+2026-12-10T01:15:16,classifier,xlmr,val,2,31,0.7054,130.9

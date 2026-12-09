@@ -12,8 +12,9 @@ MANIFEST = DATA / "split_manifest.csv"  # source_id -> cls_split (train / val / 
 SEEDS = [0, 1, 2]
 
 # column names in data/questions.csv
-Q_COL, CAT_COL, SRC_COL = "question", "intent", "document_id"
+Q_COL, CAT_COL, SRC_COL, AUTHOR_COL = "question", "intent", "document_id", "author"
 SET_COL, SET_VALUE = "set_split", "class"
+GROUP_COL = "group"
 
 for d in (OUT, MODELS):
     d.mkdir(parents=True, exist_ok=True)
@@ -21,6 +22,7 @@ for d in (OUT, MODELS):
 
 def read_questions():
     q = pd.read_csv(QUESTIONS, dtype=str).fillna("")
+    q = q.apply(lambda c: c.str.strip())
     missing = [c for c in (Q_COL, CAT_COL, SRC_COL) if c not in q.columns]
     if missing:
         sys.exit(f"edit the column names at the top of common.py; missing {missing}; columns are {list(q.columns)}")
