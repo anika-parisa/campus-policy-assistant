@@ -1,101 +1,149 @@
-"""Extractive-answer service connected to the agreed classifier/retriever interfaces.
+"""Integration service: retrieved policy evidence, a cautious answer, and explicit refusal.
 
-Live mode remains guarded until trained components and a calibrated development
-threshold are available. An isolated illustrative demo supports UI and API tests.
+Only document-backed text is presented. A final threshold must be selected on
+retrieval tuning data and frozen before the held-out final evaluation.
 """
 from __future__ import annotations
 
+import csv
 import math
-from typing import Any
+import os
+import re
+from functools import lru_cache
+from pathlib import Path
 
-from src.common import Hit, Passage
-from src.app.answering import answer_from_hits
-
-DISCLAIMER = "Not official advice. Verify important information in the cited university policy."
-_DEMO_PASSAGE = Passage(
-    passage_id="DEMO-001",
-    document_id="DEMO-POLICY",
-    source_url="https://example.org/illustrative-policy",
-    page_section="Illustrative section 1",
-    text=(
-        "University library opening times can vary during holidays. "
-        "The library desk closes at 18:00 on Fridays."
-    ),
-)
+DISCLAIMER = "Research prototype, not official university advice. Verify the original document."
+STOP = set('a an and are as at be by can do does for from how i in is it of on or the this to was what when where which who will with you your my there me'.split())
+ROOT = Path(__file__).resolve().parents[2]
+WORD = re.compile(r"[a-zA-Z0-9]+")
+SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|(?=\n)|$)", re.M)
 
 
-def _unavailable(message: str, mode: str, intent: Any = None) -> dict[str, Any]:
-    return {
-        "answer": "", "intent": intent, "passages": [], "refused": True,
-        "refusal_message": message, "citation": None, "highlight": None,
-        "retrieval_score": None, "disclaimer": DISCLAIMER,
-        "mode": mode, "status": "not_connected" if mode == "live" else "refused",
-    }
+def terms(text):
+    return {t for t in WORD.findall(text.lower()) if t not in STOP and len(t) > 1}
 
 
-def _normalise_intent(value: Any) -> dict[str, Any] | None:
-    if value is None:
-        return None
-    category = getattr(value, "category", None)
-    if not isinstance(category, str):
-        return None
-    confidence = getattr(value, "confidence", None)
-    return {
-        "category": category,
-        "confidence": float(confidence) if isinstance(confidence, (int, float))
-        and math.isfinite(float(confidence)) else None,
-    }
+def choose_sentence(question, passage_text):
+    """Returns a verbatim extract with character offsets; semantic proof is not implied."""
+    q = terms(question)
+    best = None
+    for match in SENTENCE.finditer(passage_text):
+        raw = match.group()
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        start = match.start() + len(raw) - len(raw.lstrip())
+        end = start + len(stripped)
+        shared = q & terms(stripped)
+        if len(shared) < min(2, len(q)):
+            continue
+        score = len(shared) / max(len(q), 1)
+        candidate = (score, -start, stripped, start, end)
+        if best is None or candidate[:2] > best[:2]:
+            best = candidate
+    return None if best is None else dict(text=best[2], start=best[3], end=best[4], overlap=best[0])
 
 
-def ask(question: str, *, mode: str = "live", threshold: float | None = None) -> dict[str, Any]:
-    """Routes a question to extractive answering without inventing policy evidence."""
-    question = question.strip()
+def _intent(question):
+    """Loads a real trained classifier when its saved artifacts are available."""
+    try:
+        from src.classification import inference
+        out = inference.predict(question)
+        if isinstance(out, dict):
+            return {'category': str(out.get('category') or 'Unknown'), 'confidence': out.get('score')}
+        return {'category': out.category, 'confidence': getattr(out, 'confidence', None)}
+    except (ImportError, ModuleNotFoundError, FileNotFoundError, OSError, NotImplementedError, KeyError) as error:
+        return {'category': 'Classifier awaiting saved model', 'confidence': None, 'detail': type(error).__name__}
+
+
+@lru_cache(maxsize=1)
+def _retriever():
+    from src.retrieval.inference import Retrieval
+    return Retrieval('fixed', 'stem', root=str(ROOT / 'models' / 'retrieval'))
+
+
+def status():
+    model_dir = ROOT / 'models' / 'retrieval'
+    retrieval_ready = all((model_dir / p).is_file() for p in ['selected.json', 'fixed.csv', 'fixed_stem.pkl'])
+    classifier_ready = (ROOT / 'models' / 'classifier' / 'tfidf' / 'model.joblib').exists()
+    return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
+            'refusal_threshold_frozen': bool(os.environ.get('CAMPUS_REFUSAL_THRESHOLD'))}
+
+
+def answer(question: str, k: int = 5) -> dict:
+    question = (question or '').strip()
     if not question:
-        raise ValueError("A non-empty student question is required.")
-    if mode not in {"live", "demo"}:
-        raise ValueError("Mode must be 'live' or 'demo'.")
+        raise ValueError('A question is required.')
+    threshold_string = os.environ.get('CAMPUS_REFUSAL_THRESHOLD')
+    threshold = float(threshold_string) if threshold_string else None
+    data = {'question': question, 'answer': '', 'refused': True, 'refusal_message': '',
+            'citation': None, 'highlight': None, 'intent': _intent(question),
+            'passages': [], 'disclaimer': DISCLAIMER,
+            'status': 'unavailable', 'threshold': threshold,
+            'evaluation_state': 'PROVISIONAL — final refusal threshold is not calibrated' if threshold is None else 'Calibrated threshold supplied by environment'}
+    try:
+        hits = _retriever().search(question, k=k)
+    except (FileNotFoundError, ImportError, OSError, ModuleNotFoundError) as exc:
+        data['refusal_message'] = f'Retrieval assets could not be loaded ({type(exc).__name__}).'
+        return data
+    passages = []
+    options = []
+    for rank, hit in enumerate(hits):
+        p = hit.passage
+        score = float(hit.score)
+        if not math.isfinite(score):
+            continue
+        passage = {'passage_id': p.passage_id, 'document_id': p.document_id,
+                   'source_url': p.source_url, 'page_section': p.page_section,
+                   'text': p.text, 'score': round(score, 4), 'rank': rank + 1}
+        passages.append(passage)
+        candidate = choose_sentence(question, p.text)
+        if candidate:
+            options.append((candidate['overlap'], -rank, candidate, passage))
+    data['passages'] = passages
+    if not passages:
+        data['status'] = 'refused'
+        data['refusal_message'] = 'No relevant document passages were returned.'
+        return data
+    if threshold is not None and max(p['score'] for p in passages) < threshold:
+        data['status'] = 'refused'
+        data['refusal_message'] = 'Retrieved evidence was below the calibrated score threshold.'
+        return data
+    if not options:
+        data['status'] = 'refused'
+        data['refusal_message'] = 'No clear supporting sentence was located; the answer was withheld.'
+        return data
+    _, _, candidate, evidence = max(options, key=lambda x: (x[0], x[1]))
+    data.update({'answer': candidate['text'], 'refused': False,
+                 'citation': {key: evidence[key] for key in ['passage_id', 'document_id', 'source_url', 'page_section']},
+                 'highlight': {key: candidate[key] for key in ['start', 'end', 'text']},
+                 'selected_score': evidence['score'],
+                 'status': 'candidate_unverified' if threshold is None else 'answered'})
+    return data
 
-    if mode == "demo":
-        # The test fixture is not a university policy or a measured retrieval score.
-        hits = [Hit(passage=_DEMO_PASSAGE, score=0.82)]
-        result = answer_from_hits(question, hits, threshold=0.5)
-        intent = {"category": "illustrative_demo", "confidence": None}
-    else:
-        try:
-            from src.classification.inference import predict
-            from src.retrieval.inference import search
-            predicted = predict(question)
-            hits = search(question, k=5)
-        except (NotImplementedError, FileNotFoundError, ImportError) as exc:
-            return _unavailable(
-                "Trained classifier and retrieval indexes are not connected yet.",
-                mode="live",
-            )
-        intent = _normalise_intent(predicted)
-        if threshold is None:
-            return _unavailable(
-                "A refusal threshold has not yet been calibrated on retrieval tuning data.",
-                mode="live", intent=intent,
-            )
-        result = answer_from_hits(question, hits, threshold=threshold)
 
-    passages = [
-        {
-            "passage_id": hit.passage.passage_id,
-            "document_id": hit.passage.document_id,
-            "source_url": hit.passage.source_url,
-            "page_section": hit.passage.page_section,
-            "text": hit.passage.text,
-            "score": float(hit.score),
-        }
-        for hit in hits[:5]
-        if hit.passage.text.strip() and math.isfinite(float(hit.score))
-    ]
-    return {
-        **result,
-        "intent": intent,
-        "passages": passages,
-        "disclaimer": DISCLAIMER,
-        "mode": mode,
-        "status": "refused" if result["refused"] else "answered",
-    }
+def sample_questions(limit=14):
+    path = ROOT / 'questions_team.csv'
+    if not path.exists():
+        return []
+    with path.open(encoding='utf-8-sig', newline='') as file:
+        rows = list(csv.DictReader(file))
+    # Development/classification questions only: held-out evaluation questions were excluded.
+    candidates = [r for r in rows if 'class' in str(r.get('set_split', '')).lower() and r.get('question')]
+    seen, result = set(), []
+    for r in candidates:
+        category = r.get('intent', 'other')
+        if category not in seen:
+            seen.add(category)
+            result.append(f"{category.replace('_',' ').title()} · {r['question']}")
+        if len(result) >= limit:
+            break
+    return result
+
+
+def source_list():
+    path = ROOT / 'data' / 'sources.csv'
+    if not path.exists():
+        return []
+    with path.open(encoding='utf-8-sig',newline='') as file:
+        return [{k: (v or '').strip() for k,v in row.items()} for row in csv.DictReader(file)]
