@@ -50,7 +50,19 @@ def main() -> None:
     missing = [path for path in expected if not (ROOT / path).is_file()]
     if missing:
         raise RuntimeError(f"Retrieval handoff incomplete: {missing}")
-    print("Selected retrieval assets restored for application startup.")
+    # Daria's trusted trained classifier is stored as base64 text so that
+    # a GitHub text-only file update can reproduce the original binary model.
+    classifier_dir = ROOT / "models" / "classifier" / "tfidf"
+    classifier_b64 = classifier_dir / "model.joblib.b64"
+    classifier_model = classifier_dir / "model.joblib"
+    classifier_labels = classifier_dir / "labels.json"
+    if not classifier_b64.is_file() or not classifier_labels.is_file():
+        raise RuntimeError("Published classifier model/labels are unavailable.")
+    data = base64.b64decode(classifier_b64.read_text(encoding="ascii").strip(), validate=True)
+    classifier_model.write_bytes(data)
+    if classifier_model.stat().st_size != len(data) or len(data) < 1000:
+        raise RuntimeError("Classifier model restoration failed.")
+    print("Selected retrieval assets and trained classifier restored.")
 
 
 if __name__ == "__main__":
