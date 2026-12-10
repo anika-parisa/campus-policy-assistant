@@ -1,6 +1,7 @@
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
-gradio>=5,<6
+gradio==5.49.1
+huggingface-hub>=0.33.5,<1.0
 httpx>=0.26,<1
 pytest>=8,<10
 pandas>=2,<3
