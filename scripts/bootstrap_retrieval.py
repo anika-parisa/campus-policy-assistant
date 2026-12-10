@@ -62,7 +62,11 @@ def main() -> None:
     classifier_model.write_bytes(data)
     if classifier_model.stat().st_size != len(data) or len(data) < 1000:
         raise RuntimeError("Classifier model restoration failed.")
-    print("Selected retrieval assets and trained classifier restored.")
+    from src.classification.inference import predict
+    sample = predict("How can I apply for student housing?")
+    if not sample.category or sample.confidence is None or not 0 <= sample.confidence <= 1:
+        raise RuntimeError("The classifier did not produce a valid category and score.")
+    print("Selected retrieval assets and trained classifier restored and verified.")
 
 
 if __name__ == "__main__":
