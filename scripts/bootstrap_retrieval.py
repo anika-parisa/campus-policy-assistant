@@ -62,6 +62,8 @@ def main() -> None:
     classifier_model.write_bytes(data)
     if classifier_model.stat().st_size != len(data) or len(data) < 1000:
         raise RuntimeError("Classifier model restoration failed.")
+    import sys
+    sys.path.insert(0, str(ROOT))
     from src.classification.inference import predict
     sample = predict("How can I apply for student housing?")
     if not sample.category or sample.confidence is None or not 0 <= sample.confidence <= 1:
