@@ -1,0 +1,7 @@
+,academic_procedures,admissions,exams_grading,exchange_mobility,housing_dorms,tuition_fees
+academic_procedures,9,3,0,0,3,3
+admissions,0,9,0,0,3,0
+exams_grading,0,3,3,3,3,6
+exchange_mobility,0,3,3,12,0,0
+housing_dorms,0,0,0,0,9,6
+tuition_fees,0,0,0,0,6,9
