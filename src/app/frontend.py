@@ -140,11 +140,11 @@ def list_documents():
 def build_app():
     """Creates a multi-page student demonstration with source visibility and no fabricated policy mode."""
     with gr.Blocks(css=CSS, title='Campus Policy Assistant') as ui:
-        gr.HTML(f'<header id="masthead"><div style="display:flex;align-items:center;gap:22px;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:230px"><h1>Campus Policy Assistant</h1><p>Questions were matched to real VILNIUS TECH policy documents. Source text and references were displayed together so the answer could be checked.</p></div>{ROBOT}</div></header>')
+        gr.HTML(f'<header id="masthead"><div style="display:flex;align-items:center;gap:22px;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:230px"><h1>Campus Policy Assistant (CPA)</h1><p>CPA searches public VILNIUS TECH documents to help students find answers, shows supporting source text, and indicates when a reliable answer cannot be found.</p></div>{ROBOT}</div></header>')
         tabs = gr.Tabs(selected='intro')
         with tabs:
             with gr.Tab('Welcome', id='intro'):
-                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>A question was searched in a collection of university documents. A sentence was extracted when a usable match was found; otherwise an answer was withheld.</p><p><strong>Current research status:</strong> Retrieval indexes were loaded from Kevser’s updated handoff. Final score calibration and complete classifier integration remain pending.</p></div>')
+                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>Ask a university-related question. CPA recognizes its topic, searches university documents, and displays a relevant passage with a link to the original source. When supporting information is missing, CPA explains why no answer was returned.</p><p><strong>Research status:</strong> Real topic classification and document search are connected. Answers remain provisional until the refusal threshold and final evaluation are completed.</p></div>')
                 forward = gr.Button('Start exploring →', variant='primary')
             with gr.Tab('Ask a question', id='ask'):
                 with gr.Group(elem_id='ask-workspace'):
@@ -163,11 +163,11 @@ def build_app():
                 examples.change(lambda s: str(s or '').split(' · ',1)[-1], inputs=examples, outputs=question)
                 next_docs = gr.Button('Browse source documents →')
             with gr.Tab('Source library', id='documents'):
-                gr.HTML('<div class="panel"><h2>Original source documents</h2><p>The public documents used in the project were listed below. Links open the original university sources when a URL was available.</p></div>')
+                gr.HTML('<div class="panel"><h2>Original source documents</h2><p>Browse the public documents used by CPA. Select a link to open the original source when one is available.</p></div>')
                 gr.HTML(list_documents())
                 back_ask = gr.Button('← Back to questions')
             with gr.Tab('How it works', id='method'):
-                gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> The topic of a question was estimated by a trained question-sorting model, when its saved files were available.</p><p><strong>2.</strong> University documents were searched for the closest matching paragraphs.</p><p><strong>3.</strong> A sentence was copied from the best-matching text without rewriting it.</p><p><strong>4.</strong> A refusal was displayed if a useful sentence could not be found or a calibrated evidence score was too low.</p><p><strong>5.</strong> The original source link and search scores were shown for checking.</p><h3>What does a score mean?</h3><p>The BM25 score reflects how closely the words in a question match the words in a document. It can be larger than 1. It is not a percentage of accuracy.</p></div>')
+                gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> CPA identifies the topic of the student's question.</p><p><strong>2.</strong> It searches university documents for relevant passages.</p><p><strong>3.</strong> It copies a matching sentence from the document, without inventing a new answer.</p><p><strong>4.</strong> If evidence is insufficient, it explains why an answer cannot be provided.</p><p><strong>5.</strong> It displays the original document link and search scores for checking.</p><h3>What does a score mean?</h3><p>The BM25 score reflects how closely the words in a question match the words in a document. It can be larger than 1. It is not a percentage of accuracy.</p></div>')
                 back_intro = gr.Button('← Back to welcome')
             with gr.Tab('Finish', id='finish'):
                 gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The final demonstration will report real test results, including questions that could not be answered reliably.</p></div>')
