@@ -8,7 +8,7 @@ VILNIUS TECH | FMISB21501 — Text and Natural Language Processing
 
 The yellow-and-maroon Gradio interface is hosted on Render from the `anika-app-deployment` branch. This is a **research prototype**. A candidate sentence is extracted from real public university passages obtained through Kevser's updated fixed/stemmed BM25 index. A candidate answer is not a verified correct answer.
 
-The saved intent classifier has not yet been integrated, and the final refusal threshold and held-out evaluation remain pending. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
+Daria's saved TF-IDF intent classifier is integrated alongside the selected BM25 retrieval index. The final refusal threshold and held-out evaluation remain pending. The second classifier's final test results have not yet been verified. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
 
 ## Application and source code
 
@@ -16,7 +16,7 @@ The saved intent classifier has not yet been integrated, and the final refusal t
 - [Application interface](src/app/frontend.py) — pages, robot artwork, yellow/maroon CSS and interactions.
 - [Application service](src/app/service.py) — retrieval, evidence-backed extraction, refusal and readiness.
 - [FastAPI routes](src/app/api.py) — POST `/ask` and GET `/health`.
-- [Deployment build script](scripts/bootstrap_retrieval.py) — restores the selected index bundled in the development notebook.
+- [Deployment build script](scripts/bootstrap_retrieval.py) — restores the selected retrieval index and Daria's trusted trained classifier artifact. The binary classifier is checked in as base64 text for reproducible restoration.
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md) and [integration notes](docs/Anika_integrated_prototype_README.md).
 - [Shared plan](https://docs.google.com/document/d/1lk-k_SgChKMXgqDWSQXjzF7xtUSC6M-o2eHwzaa23Co/edit) and [working register](https://docs.google.com/spreadsheets/d/1E0LIuN7AOtkBriUM89ilUM1CEzhtfcl76YZo9GmqNxo/edit).
 
@@ -43,7 +43,7 @@ Then open `http://127.0.0.1:8000/docs`.
 
 ## Remaining academic tasks
 
-Daria's classifier assets must be integrated; Kevser must confirm final gold evidence mappings and freeze the selected retrieval configuration; a refusal threshold must be selected on tuning data; the final held-out evaluation and 30 manual answer ratings must occur only once after the freeze. The team's model/data cards, reproducibility checks, four-page report, CPU benchmark and three-minute backup recording must also be completed and documented.
+Daria's saved TF-IDF classifier has been integrated and smoke-tested; the classification experiment results and second classifier still require final verification. Kevser must confirm the corrected gold evidence mappings and freeze the selected retrieval configuration; a refusal threshold must be selected on tuning data; the final held-out evaluation and 30 manual answer ratings must occur only once after the freeze. The team's model/data cards, reproducibility checks, four-page report, CPU benchmark and three-minute backup recording must also be completed and documented.
 
 ## Contribution and AI-use disclosure
 
