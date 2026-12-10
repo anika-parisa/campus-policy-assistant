@@ -1,4 +1,4 @@
-Question ID,Author,Question,Set / split,Intent,Type,Document ID,Gold evidence span / NONE,Source page / section,Notes
+question_id,author,question,set_split,intent,type,document_id,gold_evidence,page_section,notes
 K-001,Kevser,What is the minimum high school average I need to apply?,classification,admissions,,DOC-002,,,
 K-002,Kevser,Which school subjects are used to calculate my admission score?,classification,admissions,,DOC-002,,,
 K-003,Kevser,Is there a maximum study gap allowed when applying?,classification,admissions,,DOC-002,,,
