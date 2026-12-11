@@ -7,10 +7,87 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from src.app.service import ROOT, _refusal_config, answer
+
+
+
+FREEZE_PATH = ROOT / "models" / "answering" / "frozen_baseline.json"
+# Optional generative experiments are intentionally excluded.
+FROZEN_FILES = [
+    "src/app/service.py",
+    "src/app/api.py",
+    "src/classification/inference.py",
+    "src/retrieval/inference.py",
+    "models/classifier/tfidf/model.joblib.b64",
+    "models/classifier/tfidf/labels.json",
+    "models/retrieval/selected.json",
+    "assets/retrieval_handoff.zip.b64",
+    "data/questions.csv",
+]
+
+
+def _fingerprints() -> dict:
+    hashes = {}
+    for name in FROZEN_FILES:
+        path = ROOT / name
+        if not path.is_file():
+            raise FileNotFoundError(f"Cannot freeze: missing required file {name}")
+        hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashes
+
+
+def freeze_baseline(*, confirm_reviewed: bool = False) -> Path:
+    """Human-controlled freeze step. Does not read the held-out questions."""
+    if not confirm_reviewed:
+        raise PermissionError(
+            "Review development-only answer/refusal diagnostics and verify "
+            "component handoffs first; then explicitly attest with --attest-reviewed."
+        )
+    config = _refusal_config()
+    if not config or config.get("calibration_split") != "retrieval_tuning":
+        raise RuntimeError("Run and review development tuning before freezing.")
+    expected = config.get("tuning_decisions") or {}
+    if "answerable_accepted" not in expected or "unanswerable_refused" not in expected:
+        raise RuntimeError("Missing development decision counts.")
+    FREEZE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "status": "human_attested_frozen",
+        "frozen_at_utc": datetime.now(timezone.utc).isoformat(),
+        "selection_note": (
+            "Human attestation: model choice, code, dataset, reference evidence "
+            "and development refusal trade-off were reviewed before final export."
+        ),
+        "files_sha256": _fingerprints(),
+        "development_diagnostics": config,
+    }
+    # Never overwrite: the final set may only be exported against one freeze.
+    with FREEZE_PATH.open("x", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2)
+        handle.write("\n")
+    print("BASELINE FROZEN. Do not edit the recorded files:", FREEZE_PATH)
+    return FREEZE_PATH
+
+
+def _check_frozen_baseline() -> None:
+    if not FREEZE_PATH.is_file():
+        raise RuntimeError(
+            "No frozen baseline found. Review development results and run "
+            "python -m src.app.final_evaluation --freeze-baseline --attest-reviewed "
+            "before the one-time final export."
+        )
+    record = json.loads(FREEZE_PATH.read_text(encoding="utf-8"))
+    if record.get("status") != "human_attested_frozen":
+        raise RuntimeError("Invalid freeze record.")
+    if record.get("files_sha256") != _fingerprints():
+        raise RuntimeError(
+            "The baseline has changed since freeze. Do not run the protected "
+            "test. Reconcile changes without inspecting final test responses."
+        )
 
 
 def create_manual_rating_sheet(confirm_freeze: bool = False) -> Path:
@@ -24,12 +101,7 @@ def create_manual_rating_sheet(confirm_freeze: bool = False) -> Path:
     )
     if retrieval != {'strategy': 'fixed', 'variant': 'stem'}:
         raise RuntimeError('Unexpected retrieval config; review and freeze it first.')
-    config = _refusal_config()
-    if not config or config.get("thresholds_validated") is not True:
-        raise RuntimeError(
-            "The revised answer/refusal rule has not been calibrated and frozen. "
-            "Do not execute the held-out final evaluation yet."
-        )
+    _check_frozen_baseline()
     with (ROOT / 'data' / 'questions.csv').open(encoding='utf-8-sig', newline='') as fh:
         final = [r for r in csv.DictReader(fh)
                  if r.get('set_split') == 'retrieval_final']
@@ -72,6 +144,17 @@ def create_manual_rating_sheet(confirm_freeze: bool = False) -> Path:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--confirm-freeze', action='store_true',
-                        help='Explicitly certify that retrieval, classifier, refusal and evidence are frozen.')
+                        help='Export protected final responses once, after baseline freeze.')
+    parser.add_argument('--freeze-baseline', action='store_true',
+                        help='Record reviewed baseline file fingerprints WITHOUT running final evaluation.')
+    parser.add_argument('--attest-reviewed', action='store_true',
+                        help='Explicit human attestation after development review (no final test access).')
     options = parser.parse_args()
-    create_manual_rating_sheet(options.confirm_freeze)
+    if options.freeze_baseline and options.confirm_freeze:
+        parser.error('Choose either --freeze-baseline or --confirm-freeze, not both.')
+    if options.freeze_baseline:
+        freeze_baseline(confirm_reviewed=options.attest_reviewed)
+    elif options.confirm_freeze:
+        create_manual_rating_sheet(confirm_freeze=True)
+    else:
+        parser.print_help()
