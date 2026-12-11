@@ -22,6 +22,9 @@ SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|(?=\n)|$)", re.M)
 # Search a wider set of BM25 passages before selecting evidence. The original
 # top-five cutoff frequently missed the relevant university policy entirely.
 EVIDENCE_SEARCH_K = 40
+# Preserve the previous tuning rule as a fallback while testing new coverage.
+LEGACY_MIN_BM25 = 18.5321
+LEGACY_MIN_OVERLAP = 0.30
 
 
 @lru_cache(maxsize=1)
@@ -157,6 +160,7 @@ def answer(question: str, k: int = 5) -> dict:
         return data
     passages = []
     options = []
+    legacy_options = []
     for rank, hit in enumerate(hits):
         p = hit.passage
         score = float(hit.score)
@@ -178,6 +182,8 @@ def answer(question: str, k: int = 5) -> dict:
                 + 0.04 / (rank + 1)
             )
             options.append((rank_score, candidate, passage))
+            if rank < 5:
+                legacy_options.append((candidate['overlap'], -rank, candidate, passage))
     # Show the most helpful source matches, not 40 raw passages.
     data['passages'] = sorted(
         passages, key=lambda x: (x['title_overlap'], x['score']), reverse=True
@@ -202,6 +208,21 @@ def answer(question: str, k: int = 5) -> dict:
         lexical_support >= 0.70
         or (lexical_support >= 0.50 and title_support >= 0.25)
     )
+    # Retain previously accepted cases unless new evidence contradicts them.
+    # This fallback must be checked against the 30 tuning questions and is not
+    # a new held-out performance claim.
+    if not sufficient_evidence and legacy_options:
+        _, _, old_candidate, old_evidence = max(
+            legacy_options, key=lambda x: (x[0], x[1])
+        )
+        if (old_evidence['score'] >= LEGACY_MIN_BM25
+                and old_candidate['overlap'] >= LEGACY_MIN_OVERLAP):
+            candidate, evidence = old_candidate, old_evidence
+            sufficient_evidence = True
+            data.update({
+                'candidate_score': evidence['score'],
+                'candidate_overlap': round(candidate['overlap'], 4),
+            })
     if not sufficient_evidence:
         data['status'] = 'related_sources_only'
         data['refusal_message'] = _related_source_message(data['passages'])
