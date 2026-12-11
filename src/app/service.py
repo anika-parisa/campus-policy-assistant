@@ -6,6 +6,7 @@ retrieval tuning data and frozen before the held-out final evaluation.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import os
 import re
@@ -62,25 +63,48 @@ def _retriever():
     return Retrieval('fixed', 'stem', root=str(ROOT / 'models' / 'retrieval'))
 
 
+@lru_cache(maxsize=1)
+def _refusal_config():
+    """Load development-calibrated settings; never infer thresholds from final data."""
+    if os.environ.get('CAMPUS_REFUSAL_DISABLE_CONFIG') == '1':
+        return None
+    path = ROOT / 'models' / 'answering' / 'refusal_tuning.json'
+    if path.exists():
+        config = json.loads(path.read_text(encoding='utf-8'))
+        if config.get('calibration_split') != 'retrieval_tuning':
+            raise ValueError('Refusal thresholds must come from retrieval tuning data.')
+        return config
+    # Backward compatibility for explicit deployment overrides.
+    raw = os.environ.get('CAMPUS_REFUSAL_THRESHOLD')
+    if raw:
+        return {'min_retrieval_score': float(raw), 'min_sentence_overlap': 0.0,
+                'calibration_split': 'retrieval_tuning', 'method': 'legacy_environment'}
+    return None
+
+
 def status():
     model_dir = ROOT / 'models' / 'retrieval'
-    retrieval_ready = all((model_dir / p).is_file() for p in ['selected.json', 'fixed.csv', 'fixed_stem.pkl'])
+    retrieval_ready = all((model_dir / p).is_file()
+                          for p in ['selected.json', 'fixed.csv', 'fixed_stem.pkl'])
     classifier_ready = (ROOT / 'models' / 'classifier' / 'tfidf' / 'model.joblib').exists()
+    config = _refusal_config()
     return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
-            'refusal_threshold_frozen': bool(os.environ.get('CAMPUS_REFUSAL_THRESHOLD'))}
+            'refusal_threshold_frozen': False,
+            'refusal_tuning_available': config is not None,
+            'refusal_method': config.get('method') if config else 'provisional'}
 
 
 def answer(question: str, k: int = 5) -> dict:
     question = (question or '').strip()
     if not question:
         raise ValueError('A question is required.')
-    threshold_string = os.environ.get('CAMPUS_REFUSAL_THRESHOLD')
-    threshold = float(threshold_string) if threshold_string else None
+    config = _refusal_config()
     data = {'question': question, 'answer': '', 'refused': True, 'refusal_message': '',
             'citation': None, 'highlight': None, 'intent': _intent(question),
             'passages': [], 'disclaimer': DISCLAIMER,
-            'status': 'unavailable', 'threshold': threshold,
-            'evaluation_state': 'PROVISIONAL — final refusal threshold is not calibrated' if threshold is None else 'Calibrated threshold supplied by environment'}
+            'status': 'unavailable', 'threshold': config,
+            'evaluation_state': ('TUNING-CALIBRATED PROTOTYPE — final test not run'
+                                 if config else 'PROVISIONAL — refusal not calibrated')}
     try:
         hits = _retriever().search(question, k=k)
     except (FileNotFoundError, ImportError, OSError, ModuleNotFoundError) as exc:
@@ -103,42 +127,73 @@ def answer(question: str, k: int = 5) -> dict:
     data['passages'] = passages
     if not passages:
         data['status'] = 'refused'
-        data['refusal_message'] = 'No relevant document passages were returned.'
-        return data
-    if threshold is not None and max(p['score'] for p in passages) < threshold:
-        data['status'] = 'refused'
-        data['refusal_message'] = 'Retrieved evidence was below the calibrated score threshold.'
+        data['refusal_message'] = 'No document passages were returned for this question.'
         return data
     if not options:
         data['status'] = 'refused'
-        data['refusal_message'] = 'No clear supporting sentence was located; the answer was withheld.'
+        data['refusal_message'] = (
+            'No sufficiently matching sentence was found in the retrieved passages. '
+            'CPA cannot verify an answer from the available sources.'
+        )
         return data
     _, _, candidate, evidence = max(options, key=lambda x: (x[0], x[1]))
+    data.update({'candidate_score': evidence['score'],
+                 'candidate_overlap': round(candidate['overlap'], 4)})
+    if config is not None and (
+        evidence['score'] < float(config['min_retrieval_score'])
+        or candidate['overlap'] < float(config['min_sentence_overlap'])
+    ):
+        data['status'] = 'refused'
+        data['refusal_message'] = (
+            'CPA found passages but could not verify enough supporting evidence '
+            'to answer reliably. Please check the official university sources.'
+        )
+        return data
     data.update({'answer': candidate['text'], 'refused': False,
-                 'citation': {key: evidence[key] for key in ['passage_id', 'document_id', 'source_url', 'page_section']},
+                 'citation': {key: evidence[key]
+                              for key in ['passage_id', 'document_id', 'source_url', 'page_section']},
                  'highlight': {key: candidate[key] for key in ['start', 'end', 'text']},
                  'selected_score': evidence['score'],
-                 'status': 'candidate_unverified' if threshold is None else 'answered'})
+                 'status': 'candidate_tuning_calibrated' if config else 'candidate_unverified'})
     return data
 
 
 def sample_questions(limit=14):
-    path = ROOT / 'questions_team.csv'
+    """Provide safe development questions and real, tuning-only refusal examples."""
+    path = ROOT / 'data' / 'questions.csv'
+    if not path.exists():
+        path = ROOT / 'questions_team.csv'
     if not path.exists():
         return []
     with path.open(encoding='utf-8-sig', newline='') as file:
         rows = list(csv.DictReader(file))
-    # Development/classification questions only: held-out evaluation questions were excluded.
-    candidates = [r for r in rows if 'class' in str(r.get('set_split', '')).lower() and r.get('question')]
     seen, result = set(), []
-    for r in candidates:
-        category = r.get('intent', 'other')
+    for row in rows:
+        if row.get('set_split') != 'classification' or not row.get('question'):
+            continue
+        category = row.get('intent', 'other')
         if category not in seen:
             seen.add(category)
-            result.append(f"{category.replace('_',' ').title()} · {r['question']}")
-        if len(result) >= limit:
+            result.append(f"{category.replace('_',' ').title()} · {row['question']}")
+        if len(result) >= min(limit, 7):
             break
-    return result
+    # Only include tuning-set examples which the CURRENT integrated app actually refuses.
+    # These are examples of observed prototype behaviour, not a held-out accuracy claim.
+    examples = 0
+    for row in rows:
+        if row.get('set_split') not in ('retrieval_tuning', 'tuning'):
+            continue
+        if row.get('type') != 'unanswerable' or not row.get('question'):
+            continue
+        try:
+            if answer(row['question'])['refused']:
+                result.append(f"Refusal example (tuning) · {row['question']}")
+                examples += 1
+        except (RuntimeError, ValueError, OSError):
+            continue
+        if examples >= 4 or len(result) >= limit:
+            break
+    return result[:limit]
 
 
 def source_list():
