@@ -98,36 +98,30 @@ def safe_url(url):
 
 
 def answer_card(result):
-    if result['refused']:
-        related = result.get('related_source') or {}
-        excerpt = result.get('related_excerpt')
-        url = safe_url(related.get('source_url'))
-        related_html = ''
-        if excerpt:
-            link = (
-                f'<a class="source-button" href="{url}" target="_blank" '
-                'rel="noopener noreferrer">Check original document</a>'
-                if url else ''
-            )
-            related_html = (
-                '<h3>Closest relevant university passage</h3>'
-                '<p class="smallnote">Context only — this excerpt is not a verified answer.</p>'
-                f'<p>{escape(excerpt)}</p>{link}'
-            )
-        return ('<section class="result"><span class="tag warn">ANSWER NOT VERIFIED</span>'
-                '<h3>Here is what I could find</h3>'
-                f'<p>{escape(result["refusal_message"])}</p>'
-                f'{related_html}'
-                '<p class="smallnote">The original policy document is the authoritative source. '
-                'CPA does not invent deadlines, eligibility or legal requirements.</p></section>')
-    state = 'SOURCE-BACKED EXTRACT · PROVISIONAL'
-    cit = result['citation']
-    url = safe_url(cit.get('source_url'))
-    btn = f'<a class="source-button" href="{url}" target="_blank" rel="noopener noreferrer">Open original document ↗</a>' if url else ''
-    return (f'<section class="result"><span class="tag">{escape(state)}</span>'
-            f'<h3>{escape(result["answer"])}</h3>'
-            f'<p><strong>Document:</strong> {escape(cit["document_id"])} · {escape(cit["page_section"])}</p>'
-            f'{btn}</section>')
+    if result["refused"]:
+        out_of_scope = result["status"] in ("out_of_scope", "greeting")
+        tag = "OUTSIDE DOCUMENT SCOPE" if out_of_scope else "NO CONFIRMED POLICY ANSWER"
+        heading = "How I can help" if out_of_scope else "No supported answer found"
+        return (
+            f'<section class="result"><span class="tag warn">{tag}</span>'
+            f'<h3>{heading}</h3>'
+            f'<p>{escape(result["refusal_message"])}</p>'
+            '</section>'
+        )
+    cit = result["citation"]
+    url = safe_url(cit.get("source_url"))
+    button = (
+        f'<a class="source-button" href="{url}" target="_blank" '
+        'rel="noopener noreferrer">Read official source</a>'
+        if url else ""
+    )
+    return (
+        '<section class="result"><span class="tag">FOUND IN UNIVERSITY DOCUMENTS</span>'
+        f'<h3>{escape(result["answer"])}</h3>'
+        f'<p class="smallnote">Source: {escape(cit["document_id"])}'
+        f' · {escape(cit["page_section"])}</p>'
+        f'{button}</section>'
+    )
 
 
 def evidence_card(result):
