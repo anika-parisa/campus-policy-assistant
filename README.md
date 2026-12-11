@@ -1,5 +1,9 @@
 # Campus Policy Assistant
 
+> **For instructors / submission:** [START HERE — combined report, authors, figures, demo and file map](docs/PROFESSOR_START_HERE.md).  
+> **Combined technical report:** [DIPfu-24 research report with graphs](docs/COMBINED_TEAM_RESEARCH_REPORT.md).
+
+
 VILNIUS TECH | FMISB21501 — Text and Natural Language Processing
 
 ## Open the live prototype
