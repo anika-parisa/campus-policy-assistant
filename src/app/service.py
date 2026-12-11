@@ -21,15 +21,14 @@ ROOT = Path(__file__).resolve().parents[2]
 WORD = re.compile(r"[a-zA-Z0-9]+")
 SENTENCE = re.compile(r".+?(?:[!?]+(?=\s|$)|\.(?=\s+[A-Z]|$)(?<!\b[A-Z]\.)|\n|$)", re.M)
 
-# Search a wider set of BM25 passages before selecting evidence. The original
-# top-five cutoff frequently missed the relevant university policy entirely.
+# Search a wider set of BM25 passages before selecting evidence. The wider search lets the answer layer examine more source candidates.
 EVIDENCE_SEARCH_K = 40
 # Preserve the previous tuning rule as a fallback while testing new coverage.
 # Only subject-matter policy questions are answered by this research prototype.
 GENERIC = set("student students university vilnius tech policy policies information know need ask tell please can could would should what where when how do does is are there for from about study studies studying help".split())
-ACADEMIC = set("admission admissions apply application applicant enrol enroll bachelor bachelors master masters degree course programme program semester exam exams grades grading grade appeal appeals academic credits ects thesis internship dissertation library libraries desk dormitory dormitories dorm housing accommodation room tuition scholarship scholarships fees fee discount payment residence permit visa immigration erasmus exchange mobility learning agreement partial student students university registration graduation diploma documents transcript assessment schedule lecturer faculty university study semester campus policy".split())
+ACADEMIC = set("admission admissions apply application applicant enrol enroll bachelor bachelors master masters degree course programme program semester exam exams grades grading grade appeal appeals academic credits ects thesis internship dissertation library libraries desk dormitory dormitories dorm housing accommodation room tuition scholarship scholarships fees fee discount payment residence permit visa immigration erasmus exchange mobility learning agreement partial student students university registration graduation diploma documents transcript assessment schedule lecturer faculty university study semester campus policy ai chatbot chatgpt refund refunds resit retake appeals ethics".split())
 OFF_TOPIC = set("weather temperature forecast football soccer match recipe cooking dinner celebrity movie movies bitcoin stock price joke jokes song lyrics horoscope dating capital country president girlfriend boyfriend pizza traffic flights hotel restaurant".split())
-GREETING = set("hi hello hey thanks thank you good morning good evening".split())
+GREETING = {"hi", "hello", "hey", "thanks", "thank you", "good morning", "good evening"}
 
 def _question_domain(question):
     raw = question.strip().lower()
@@ -50,7 +49,7 @@ def _question_domain(question):
 
 
 def _focused_terms(text):
-    return terms(text) - {(_stemmer().stem(x) if _stemmer() else x) for x in GENERIC}
+    return terms(text) - terms(' '.join(GENERIC))
 
 
 # Broad academic subject names are not evidence of a specific policy.
@@ -255,23 +254,53 @@ def status():
             'refusal_tuning_valid_for_current_rule': False}
 
 
+@lru_cache(maxsize=1)
+def _concept_index(retriever):
+    """Secondary normalized BM25 index over the actual deployed source rows.
+
+    Metadata is used to find evidence, never as proof of the answer.
+    """
+    from rank_bm25 import BM25Okapi
+    rows = retriever.c.to_dict("records")
+    tokens = [
+        sorted(terms(str(row["text"]) + " " + str(row["page_section"])))
+        for row in rows
+    ]
+    return rows, BM25Okapi(tokens)
+
+
 def _retrieved_hits(question, k):
-    """Retrieve original phrasing first, then a constrained synonym expansion."""
+    """Preserve teammate retrieval and add a normalized concept search."""
     retriever = _retriever()
     queries = search_variants(question)
     original = retriever.search(queries[0], k=max(k, EVIDENCE_SEARCH_K))
-    merged = []
-    seen = set()
-    for query_index, hits in enumerate(
-        [original] + [retriever.search(q, k=EVIDENCE_SEARCH_K // 2)
-                      for q in queries[1:]]
-    ):
-        for hit in hits:
+    lists = [original] + [retriever.search(q, k=EVIDENCE_SEARCH_K // 2)
+                          for q in queries[1:]]
+    if hasattr(retriever, "c") and _focused_terms(question):
+        from src.common import Hit, Passage
+        rows, index = _concept_index(retriever)
+        scores = index.get_scores(sorted(_focused_terms(question)))
+        order = sorted(range(len(rows)), key=lambda i: float(scores[i]), reverse=True)
+        supplemental = []
+        for i in order[:EVIDENCE_SEARCH_K // 2]:
+            if float(scores[i]) <= 0:
+                continue
+            row = rows[i]
+            p = Passage(**{key: str(row[key]) for key in
+                          ["passage_id", "document_id", "source_url", "page_section", "text"]})
+            supplemental.append(Hit(p, float(scores[i])))
+        lists.append(supplemental)
+    # Fuse ranks rather than comparing absolute scores from different indices.
+    fused = {}
+    for query_index, hits in enumerate(lists):
+        for rank, hit in enumerate(hits):
+            if not math.isfinite(float(hit.score)) or float(hit.score) <= 0:
+                continue
             key = (hit.passage.document_id, hit.passage.passage_id)
-            if key not in seen:
-                merged.append((hit, query_index))
-                seen.add(key)
-    return merged
+            if key not in fused:
+                fused[key] = [hit, query_index, 0.0]
+            fused[key][2] += 1.0 / (30 + rank + 1)
+    return [(v[0], v[1]) for v in sorted(fused.values(), key=lambda v: v[2], reverse=True)]
 
 
 def answer(question: str, k: int = 5) -> dict:
@@ -320,7 +349,7 @@ def answer(question: str, k: int = 5) -> dict:
             "text": p.text,
             "score": round(score, 4),
             "rank": rank + 1,
-            "query_variant": "original" if query_index == 0 else "vocabulary_expansion",
+            "query_variant": "original" if query_index == 0 else "normalized_search",
         }
         title_score = _title_overlap(question, passage)
         passage["title_overlap"] = round(title_score, 4)
@@ -337,7 +366,7 @@ def answer(question: str, k: int = 5) -> dict:
                          - 0.015 * len(candidate["text"]) / 800)
             options.append((relevance, core_in_sentence, candidate, passage))
     data["passages"] = sorted(
-        passages, key=lambda x: (x["title_overlap"], x["score"]), reverse=True
+        passages, key=lambda x: (x["title_overlap"], -x["rank"]), reverse=True
     )[:max(5, k)]
     if not passages:
         data["status"] = "no_retrieval"
@@ -373,7 +402,7 @@ def answer(question: str, k: int = 5) -> dict:
         return (bool(anchors) and anchor_coverage == 1.0
                 and coverage >= 0.60 and cand["overlap"] >= 0.60
                 and len(core & terms(ev["text"])) / len(core) >= 0.80
-                and ev["score"] >= 5)
+                and ev["score"] > 0)
 
     accepted = [item for item in options if supported(item)]
     if not accepted:
