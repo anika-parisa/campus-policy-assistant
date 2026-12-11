@@ -1,55 +1,15 @@
-"""Restore the selected retrieval handoff embedded in the research notebook.
-
-Assets were packed into the notebook so that the deployment reproduces the
-selected BM25 index without reading the final evaluation split.
-"""
+"""Restore trained classifier, indexed retrieval assets and test deployed application."""
 from __future__ import annotations
 
-import ast
 import base64
-import io
-import json
 from pathlib import Path
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK = ROOT / "notebooks" / "Anika.ipynb"
 
 
 def main() -> None:
-    nb = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
-    embedded = None
-    for cell in nb.get("cells", []):
-        source = cell.get("source", "")
-        source = "".join(source) if isinstance(source, list) else source
-        if "ARCHIVE_BASE64" not in source:
-            continue
-        tree = ast.parse(source)
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "ARCHIVE_BASE64"
-                for target in node.targets
-            ):
-                embedded = ast.literal_eval(node.value)
-                break
-        if embedded is not None:
-            break
-    if not isinstance(embedded, str):
-        raise RuntimeError("Selected retrieval assets were not found in the notebook.")
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(embedded, validate=True))) as bundle:
-        for member in bundle.namelist():
-            target = (ROOT / member).resolve()
-            if ROOT not in target.parents and target != ROOT:
-                raise RuntimeError("Unexpected retrieval archive path")
-        bundle.extractall(ROOT)
-    expected = [
-        "models/retrieval/selected.json", "models/retrieval/fixed.csv",
-        "models/retrieval/fixed_stem.pkl", "src/retrieval/inference.py",
-        "data/sources.csv", "questions_team.csv",
-    ]
-    missing = [path for path in expected if not (ROOT / path).is_file()]
-    if missing:
-        raise RuntimeError(f"Retrieval handoff incomplete: {missing}")
+    from restore_retrieval import restore_retrieval
+    restore_retrieval(ROOT)
     # Daria's trusted trained classifier is stored as base64 text so that
     # a GitHub text-only file update can reproduce the original binary model.
     classifier_dir = ROOT / "models" / "classifier" / "tfidf"
