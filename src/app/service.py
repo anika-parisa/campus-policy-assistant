@@ -82,10 +82,12 @@ def _question_kind(question):
     q = question.lower().strip()
     if re.search(r"\b(when|deadline|date|how long)\b", q):
         return "when"
-    if re.search(r"\b(how much|cost|price|fee|amount)\b", q):
+    if re.search(r"\b(how much|how many|number of|cost|price|fee|fees|amount)\b", q):
         return "quantity"
     if re.search(r"\b(how|steps|procedure|apply|register|submit)\b", q):
         return "procedure"
+    if re.match(r"^(can|could|may|is|are|do|does|must|should|will)\b", q):
+        return "yes_no"
     return "general"
 
 
@@ -101,6 +103,13 @@ def _sentence_usable(question, sentence):
     if kind == "quantity":
         # Merely mentioning a fee does not provide a fee amount.
         return bool(re.search(r"(?:\d|eur|€|free|no charge|waived|exempt)", t.lower()))
+    if kind == "yes_no":
+        # Do not infer permission/denial from a mere topic mention.
+        return bool(re.search(
+            r"\b(can|cannot|may|must|allowed|permitted|prohibited|required|"
+            r"eligible|not|never|available|forbidden|non-refundable)\b",
+            t.lower()
+        ))
     return True
 
 
@@ -158,6 +167,8 @@ def choose_sentence(question, passage_text):
         raw = match.group()
         stripped = raw.strip()
         if not stripped or len(stripped) < 12:
+            continue
+        if not _sentence_usable(question, {"text": stripped}):
             continue
         start = match.start() + len(raw) - len(raw.lstrip())
         end = start + len(stripped)
