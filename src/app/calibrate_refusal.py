@@ -42,7 +42,7 @@ def main() -> dict:
     correctly_refused = sum(not r["expected_answerable"] and not r["produced_extract"]
                             for r in diagnostics)
     config = {
-        "method": "provisional_evidence_first_v2",
+        "method": "source_overlap_v3",
         "calibration_split": "retrieval_tuning",
         "sample_size": 30,
         "n_answerable": 25,
