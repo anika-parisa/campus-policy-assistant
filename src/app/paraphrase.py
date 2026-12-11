@@ -42,6 +42,13 @@ CONCEPTS = {
     "fail": ("fail", "fails", "failed", "failing"),
     "minimum": ("minimum", "lowest", "least"),
     "close": ("close", "closes", "closing"),
+    "assignment": ("assignment", "assignments", "coursework", "paper", "papers"),
+    "accept": ("accept", "accepts", "accepted", "accepting"),
+    "deposit": ("deposit", "deposits"),
+    "rent": ("rent", "rental", "renting"),
+    "room": ("room", "rooms"),
+    "admission": ("admission", "admissions"),
+    "document": ("document", "documents", "documentation"),
 }
 _LOOKUP = {word: key for key, words in CONCEPTS.items() for word in words}
 _WORDS = re.compile(r"[^\W_]+", re.UNICODE)
@@ -62,6 +69,10 @@ _PHRASES = [
     (r"\b(?:artificial intelligence|ai chatbot|chatbot|chatgpt)\b", "ai"),
     (r"\b(?:entrance|entry)\s+(?:requirements?|criteria)\b", "admission requirement"),
     (r"\bhow\s+expensive\b", "how much price"),
+    (r"\b(?:disagree\s+with|unhappy\s+with|challenge|contest)\s+(?:my\s+|the\s+|an?\s+)?(?:exam\s+)?(?:grade|mark|result)s?\b", "appeal grade"),
+    (r"\b(?:taking|sitting|doing)\s+(?:it|them|the exam|my exam)\s+again\b", "retake"),
+    (r"\b(?:tuition|study)\s+(?:payments?|fees?)\s+back\b", "tuition refund"),
+    (r"\b(?:pay|paying)\s+(?:a\s+)?(?:lower|less)\s+tuition\b", "tuition discount"),
 ]
 
 # Only query filler; not used to delete words from returned source text.
@@ -71,7 +82,9 @@ where which who will would with you your my there me us our their they them he
 she please tell know want wondering wonder need get getting really just actually
 kindly possible possibility about regarding information question help much many
 some any also ve ll m re s t d ve have has had make going someone something
-university student students vilnius tech""".split())
+university student students vilnius tech rule rules policy policies advice explain
+find give guide wondering steps process procedure tell would really happen happens
+""".split())
 
 
 def normalized_text(text: str) -> str:
