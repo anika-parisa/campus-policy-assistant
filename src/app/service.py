@@ -23,8 +23,52 @@ SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|(?=\n)|$)", re.M)
 # top-five cutoff frequently missed the relevant university policy entirely.
 EVIDENCE_SEARCH_K = 40
 # Preserve the previous tuning rule as a fallback while testing new coverage.
-LEGACY_MIN_BM25 = 18.5321
-LEGACY_MIN_OVERLAP = 0.30
+# Only subject-matter policy questions are answered by this research prototype.
+GENERIC = set("student students university vilnius tech policy policies information know need ask tell please can could would should what where when how do does is are there for from about study studies studying help".split())
+ACADEMIC = set("admission admissions apply application applicant enrol enroll bachelor bachelors master masters degree course programme program semester exam exams grades grading grade appeal appeals academic credits ects thesis internship dissertation dormitory dormitories dorm housing accommodation room tuition scholarship scholarships fees fee discount payment residence permit visa immigration erasmus exchange mobility learning agreement partial student students university registration graduation diploma documents transcript assessment schedule lecturer faculty university study semester campus policy".split())
+OFF_TOPIC = set("weather temperature forecast football soccer match recipe cooking dinner celebrity movie movies bitcoin stock price joke jokes song lyrics horoscope dating capital country president girlfriend boyfriend pizza traffic flights hotel restaurant".split())
+GREETING = set("hi hello hey thanks thank you good morning good evening".split())
+
+def _question_domain(question):
+    raw = question.strip().lower()
+    raw_words = set(WORD.findall(raw))
+    if raw in GREETING or raw in {"hello!", "hi!", "hey!"}:
+        return "greeting"
+    if raw_words & OFF_TOPIC and not (raw_words & (ACADEMIC - {"university", "student", "students"})):
+        return "out_of_scope"
+    if "vilnius tech" in raw or "university" in raw or "college" in raw or raw_words & ACADEMIC:
+        return "policy"
+    return "out_of_scope"
+
+
+def _focused_terms(text):
+    return terms(text) - {(_stemmer().stem(x) if _stemmer() else x) for x in GENERIC}
+
+
+def _question_kind(question):
+    q = question.lower().strip()
+    if re.search(r"\\b(when|deadline|date|how long)\\b", q):
+        return "when"
+    if re.search(r"\\b(how much|cost|price|fee|amount)\\b", q):
+        return "quantity"
+    if re.search(r"\\b(how|steps|procedure|apply|register|submit)\\b", q):
+        return "procedure"
+    return "general"
+
+
+def _sentence_usable(question, sentence):
+    t = sentence["text"]
+    if len(t) < 20 or len(t) > 550:
+        return False
+    if "http" in t and len(t) > 320:
+        return False
+    kind = _question_kind(question)
+    if kind == "when":
+        return bool(re.search(r"\\b(\\d{1,2}[:./-]\\d{1,2}|20\\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\\b", t.lower()))
+    if kind == "quantity":
+        return bool(re.search(r"(?:\\d|eur|€|credit|ects|free|cost|tuition|fee)", t.lower()))
+    return True
+
 
 
 @lru_cache(maxsize=1)
@@ -139,7 +183,7 @@ def status():
     return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
             'refusal_threshold_frozen': False,
             'refusal_tuning_available': config is not None,
-            'refusal_method': 'provisional_evidence_first_v2',
+            'refusal_method': 'source_overlap_v3',
             'refusal_tuning_valid_for_current_rule': False}
 
 
@@ -148,11 +192,22 @@ def answer(question: str, k: int = 5) -> dict:
     if not question:
         raise ValueError('A question is required.')
     config = _refusal_config()
+    domain = _question_domain(question)
     data = {'question': question, 'answer': '', 'refused': True, 'refusal_message': '',
             'citation': None, 'highlight': None, 'intent': _intent(question),
             'passages': [], 'disclaimer': DISCLAIMER,
             'status': 'unavailable', 'threshold': config,
-            'evaluation_state': 'PROVISIONAL — revised retrieval/answer rule; recalibration required'}
+            'evaluation_state': 'SOURCE-EXTRACT PROTOTYPE — manual semantic review required'}
+    if domain != "policy":
+        data["status"] = domain
+        data["refusal_message"] = (
+            "Hello! I can help with VILNIUS TECH admissions, exams, housing, "
+            "fees and study policies. What would you like to know?"
+            if domain == "greeting"
+            else "This is a VILNIUS TECH policy assistant. That question is outside "
+            "the university-document collection I can verify."
+        )
+        return data
     try:
         hits = _retriever().search(question, k=max(k, EVIDENCE_SEARCH_K))
     except (FileNotFoundError, ImportError, OSError, ModuleNotFoundError) as exc:
@@ -160,84 +215,79 @@ def answer(question: str, k: int = 5) -> dict:
         return data
     passages = []
     options = []
-    legacy_options = []
+    core = _focused_terms(question)
+    if not core:
+        data["status"] = "insufficient_question"
+        data["refusal_message"] = "Please specify the policy topic (for example, admissions, housing, exams, or tuition)."
+        return data
     for rank, hit in enumerate(hits):
         p = hit.passage
         score = float(hit.score)
-        if not math.isfinite(score):
+        if not math.isfinite(score) or score <= 0:
             continue
-        passage = {'passage_id': p.passage_id, 'document_id': p.document_id,
-                   'source_url': p.source_url, 'page_section': p.page_section,
-                   'text': p.text, 'score': round(score, 4), 'rank': rank + 1}
-        passage_title_score = _title_overlap(question, passage)
-        passage['title_overlap'] = round(passage_title_score, 4)
+        passage = {
+            "passage_id": p.passage_id,
+            "document_id": p.document_id,
+            "source_url": p.source_url,
+            "page_section": p.page_section,
+            "text": p.text,
+            "score": round(score, 4),
+            "rank": rank + 1,
+        }
+        title_score = _title_overlap(question, passage)
+        passage["title_overlap"] = round(title_score, 4)
         passages.append(passage)
         candidate = choose_sentence(question, p.text)
-        if candidate:
-            # Sentence match is primary; document-title alignment breaks ties.
-            # Do not use any question-set gold labels at inference time.
-            rank_score = (
-                candidate["overlap"]
-                + min(0.20, 0.35 * passage_title_score)
-                + 0.04 / (rank + 1)
-            )
-            options.append((rank_score, candidate, passage))
-            if rank < 5:
-                legacy_options.append((candidate['overlap'], -rank, candidate, passage))
-    # Show the most helpful source matches, not 40 raw passages.
-    data['passages'] = sorted(
-        passages, key=lambda x: (x['title_overlap'], x['score']), reverse=True
+        if candidate is None or not _sentence_usable(question, candidate):
+            continue
+        sentence_words = terms(candidate["text"])
+        passage_words = terms(p.text)
+        core_in_sentence = len(core & sentence_words) / len(core)
+        core_in_passage = len(core & passage_words) / len(core)
+        candidate["core_overlap"] = core_in_sentence
+        # A document can be relevant yet contain an unrelated sentence. Both
+        # must match the specific question terms, not just common student words.
+        relevance = (0.65 * core_in_sentence + 0.15 * core_in_passage
+                     + 0.15 * title_score + 0.05 / (rank + 1))
+        options.append((relevance, core_in_sentence, candidate, passage))
+    data["passages"] = sorted(
+        passages, key=lambda x: (x["title_overlap"], x["score"]), reverse=True
     )[:max(5, k)]
     if not passages:
-        data['status'] = 'refused'
-        data['refusal_message'] = _related_source_message([])
+        data["status"] = "no_retrieval"
+        data["refusal_message"] = "No matching university document was found for this question."
         return data
     if not options:
-        data['status'] = 'refused'
-        data['refusal_message'] = _related_source_message(data['passages'])
+        data["status"] = "insufficient_evidence"
+        data["refusal_message"] = "I couldn't locate a clear answer in the indexed university documents."
         return data
-    _, candidate, evidence = max(options, key=lambda x: x[0])
-    data.update({'candidate_score': evidence['score'],
-                 'candidate_overlap': round(candidate['overlap'], 4)})
-    # The previous absolute BM25 cutoff (18.5321) refused 11/25 answerable
-    # tuning questions. BM25 is corpus-relative, not an answer confidence score.
-    # This evidence-first rule is PROVISIONAL until recalibrated on tuning data.
-    lexical_support = candidate['overlap']
-    title_support = evidence.get('title_overlap', 0.0)
-    sufficient_evidence = (
-        lexical_support >= 0.70
-        or (lexical_support >= 0.50 and title_support >= 0.25)
-    )
-    # Retain previously accepted cases unless new evidence contradicts them.
-    # This fallback must be checked against the 30 tuning questions and is not
-    # a new held-out performance claim.
-    if not sufficient_evidence and legacy_options:
-        _, _, old_candidate, old_evidence = max(
-            legacy_options, key=lambda x: (x[0], x[1])
+    _, core_overlap, candidate, evidence = max(options, key=lambda x: x[0])
+    data.update({
+        "candidate_score": evidence["score"],
+        "candidate_overlap": round(candidate["overlap"], 4),
+        "core_overlap": round(core_overlap, 4),
+    })
+    # Fail closed when the evidence misses key question terms. A BM25 score by
+    # itself is never treated as confidence that the sentence answers.
+    min_core = 0.67 if len(core) <= 3 else 0.60
+    if core_overlap < min_core:
+        data["status"] = "insufficient_evidence"
+        data["refusal_message"] = (
+            "I found university material on a related topic, but it doesn't "
+            "establish the specific answer. Please check the source documents "
+            "below or ask a more precise question."
         )
-        if (old_evidence['score'] >= LEGACY_MIN_BM25
-                and old_candidate['overlap'] >= LEGACY_MIN_OVERLAP):
-            candidate, evidence = old_candidate, old_evidence
-            sufficient_evidence = True
-            data.update({
-                'candidate_score': evidence['score'],
-                'candidate_overlap': round(candidate['overlap'], 4),
-            })
-    if not sufficient_evidence:
-        data['status'] = 'related_sources_only'
-        data['refusal_message'] = _related_source_message(data['passages'])
-        data['related_excerpt'] = candidate['text']
-        data['related_source'] = {key: evidence[key]
-                                  for key in ['passage_id', 'document_id', 'source_url', 'page_section']}
         return data
-    data.update({'answer': candidate['text'], 'refused': False,
-                 'citation': {key: evidence[key]
-                              for key in ['passage_id', 'document_id', 'source_url', 'page_section']},
-                 'highlight': {key: candidate[key] for key in ['start', 'end', 'text']},
-                 'selected_score': evidence['score'],
-                 'status': 'candidate_unverified'})
+    data.update({
+        "answer": candidate["text"],
+        "refused": False,
+        "citation": {key: evidence[key] for key in
+                     ["passage_id", "document_id", "source_url", "page_section"]},
+        "highlight": {key: candidate[key] for key in ["start", "end", "text"]},
+        "selected_score": evidence["score"],
+        "status": "source_extract",
+    })
     return data
-
 
 def sample_questions(limit=14):
     """Provide safe development questions and real, tuning-only refusal examples."""
