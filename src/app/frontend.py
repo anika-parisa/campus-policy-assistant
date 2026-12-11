@@ -1,4 +1,4 @@
-"""Accessible yellow-and-maroon research interface; student-friendly explanations were added."""
+"""Accessible pastel-teal, sage and cream research interface."""
 from __future__ import annotations
 
 import html
@@ -7,53 +7,85 @@ import gradio as gr
 from src.app.service import answer, sample_questions, source_list, status, DISCLAIMER
 
 CSS = """
-:root {--gold:#ffdf72;--paper:#fff1b4;--deep:#4b1627;--plum:#672137;--plum2:#7b3046;--ink:#28171b;--line:#c88e59;--cream:#fff8df}
-.gradio-container {max-width:1120px!important;margin:auto!important;padding:26px 20px 72px!important;background:#ffed9f!important;color:var(--ink)!important;font-family:Inter,Arial,sans-serif!important;line-height:1.55!important}
-body{background:#ffed9f!important}
-#masthead{background:var(--deep);color:#fff2b0;border:3px solid #a9654e;border-radius:20px;padding:24px 28px;margin-bottom:20px;box-shadow:7px 7px 0 #e7b858}
-#masthead h1{color:#fff2b0!important;font-size:clamp(25px,3.8vw,40px)!important;letter-spacing:-.03em;line-height:1.15!important;margin:0 0 10px!important}
-#masthead p{color:#ffe7b0!important;font-size:15px!important;max-width:730px;margin:0}
+:root {
+  --sage:#D7EBDD; --mint:#D6F1E4; --pale:#EDF8EF; --deep:#08695F;
+  --teal:#138879; --teal2:#0B756B; --ink:#143C3B; --line:#87C8B9;
+  --cream:#FFF9ED; --paper:#FFFCF3; --yellow:#FFE8A2; --warn:#FFF1CF;
+}
+html,body{background:#F3F8EE!important}
+.gradio-container{max-width:1120px!important;margin:auto!important;padding:26px 20px 72px!important;
+ background:linear-gradient(180deg,#EFF8F1 0%,#FFF9ED 32%,#FFF9ED 90%,#E6F3E9 100%)!important;
+ color:var(--ink)!important;font-family:Inter,Arial,sans-serif!important;line-height:1.55!important}
+#masthead{background:linear-gradient(110deg,#188A7C 0%,#107B71 52%,#08665E 100%);color:#FFFAEB;
+ border:3px solid #E5EFCF;border-radius:22px;padding:24px 28px;margin-bottom:20px;
+ box-shadow:6px 6px 0 #E8DEB6}
+#masthead h1{color:#FFFAEB!important;font-size:clamp(25px,3.8vw,40px)!important;
+ letter-spacing:-.03em;line-height:1.15!important;margin:0 0 10px!important}
+#masthead p{color:#F6FFF1!important;font-size:15px!important;max-width:740px;margin:0}
 #masthead svg{image-rendering:pixelated;max-width:130px;flex-shrink:0}
 .gradio-container .tabs{background:transparent!important}
-.gradio-container .tab-nav{gap:9px!important;border-bottom:2px solid #be7756!important;padding-bottom:10px!important;flex-wrap:wrap!important}
-.gradio-container .tab-nav button{background:#fff8d8!important;color:#592638!important;border:1.5px solid #c8906b!important;border-radius:10px!important;padding:10px 15px!important;font-weight:700!important}
-.gradio-container .tab-nav button.selected{background:#641e37!important;color:#ffe9a7!important}
-.panel {border:2px solid #a76854;border-radius:18px;background:var(--cream);padding:24px;margin-top:18px}
-.panel h2,.panel h3{color:#542031!important;margin-top:0!important}
-#ask-workspace{border:2px solid #a76854!important;border-radius:18px!important;background:#fff8db!important;padding:22px!important}
+.gradio-container .tab-nav{gap:9px!important;border-bottom:2px solid #92CEC0!important;
+ padding-bottom:10px!important;flex-wrap:wrap!important}
+.gradio-container .tab-nav button{background:#F9FCF2!important;color:#12534F!important;
+ border:1.5px solid #AED9CB!important;border-radius:11px!important;padding:10px 15px!important;font-weight:700!important}
+.gradio-container .tab-nav button:hover{background:#E4F3E7!important}
+.gradio-container .tab-nav button.selected{background:#FFE6A5!important;color:#075E54!important;
+ border-color:#DBD19C!important;box-shadow:0 2px 0 #D7C984}
+.panel{border:1.6px solid #87C8B9;border-radius:18px;background:#FFFCF4;padding:24px;margin-top:18px;
+ box-shadow:0 3px 0 #DCEBDD}
+.panel h2,.panel h3{color:#075C55!important;margin-top:0!important}
+#ask-workspace{border:1.8px solid #88C9B9!important;border-radius:19px!important;
+ background:linear-gradient(180deg,#EBF7EC,#FFFCF3 35%)!important;padding:22px!important;
+ box-shadow:0 4px 0 #DEEDE2!important}
 #ask-workspace .form{background:transparent!important}
-#ask-workspace label,#ask-workspace .label-wrap{font-weight:750!important;color:#4f1d2d!important}
-#student-question textarea {background:#fffdf2!important;color:#2d1720!important;border:1.5px solid #be8c6b!important;border-radius:12px!important;font-size:16px!important;min-height:110px!important}
-#question-examples{background:#fffdf2!important;color:#2d1720!important;border:1px solid #be8c6b!important}
-#ask-button{background:#671d36!important;color:#ffedab!important;border:0!important;border-radius:11px!important;min-height:49px!important;font-size:16px!important;font-weight:800!important}
-#ask-button:hover{background:#853247!important}
-.result{background:#56192d;border:2px solid #8e4e53;border-radius:16px;padding:22px 24px;color:#ffe8b7;margin-top:12px;overflow-wrap:anywhere;box-shadow:4px 4px 0 #d9af66}
-.result h3{color:#fff4c6!important;font-size:20px!important;margin:0 0 10px!important;line-height:1.4}
-.result p{color:#ffe8c7!important;margin:0 0 12px!important;font-size:15px!important;line-height:1.75}
-.tag{display:inline-block;color:#562033;background:#ffe69a;border-radius:7px;font-size:11px;font-weight:800;letter-spacing:.09em;padding:5px 9px;margin-bottom:12px}
-.tag.warn{background:#ffd2b5;color:#682423}
-.tag.neutral{background:#fff4d8;color:#51273a}
-.evidence{background:#fff8e4;border:1.5px solid #c88d64;border-radius:13px;padding:15px 18px;margin:12px 0;overflow-wrap:anywhere}
-.evidence strong{color:#52182d!important}
-.evidence p,.evidence small{color:#463039!important;line-height:1.7}
-.evidence mark{background:#ffe27e;color:#321b1f;border-radius:3px;padding:1px 3px}
-.evidence a,.source-list a{color:#76243c!important;font-weight:800!important;text-decoration:underline!important}
-.source-button{display:inline-block!important;background:#f9dd8e!important;border:1px solid #c48152;border-radius:8px;color:#50192c!important;text-decoration:none!important;padding:8px 12px;margin:7px 0}
-.smallnote{font-size:13px!important;color:#6b4351!important;line-height:1.7!important}
-#notes-footer{font-size:13px;color:#652f42;margin-top:24px;border-top:1px solid #ad8062;padding-top:14px}
-#source-index{max-height:490px;overflow:auto;background:#fff9e7;border:1px solid #c88d64;border-radius:12px;padding:16px}
+#ask-workspace label,#ask-workspace .label-wrap{font-weight:750!important;color:#174943!important}
+#student-question textarea{background:#FFFEF8!important;color:#173834!important;
+ border:1.5px solid #98CDBD!important;border-radius:12px!important;font-size:16px!important;
+ min-height:110px!important}
+#question-examples{background:#FFFEF8!important;color:#173834!important;border:1.5px solid #A7D4C7!important}
+#ask-button{background:linear-gradient(100deg,#178F7D,#086E64)!important;color:#FFFAEA!important;
+ border:0!important;border-radius:12px!important;min-height:49px!important;
+ font-size:16px!important;font-weight:800!important;box-shadow:0 3px 0 #B9D7C9!important}
+#ask-button:hover{background:linear-gradient(100deg,#27A38F,#0F8074)!important}
+.result{background:#FFFCF2;border:1.7px solid #79BFAF;border-radius:16px;padding:22px 24px;
+ color:#163D3A;margin-top:12px;overflow-wrap:anywhere;box-shadow:0 4px 0 #DAE9D9}
+.result h3{color:#075F58!important;font-size:20px!important;margin:0 0 10px!important;line-height:1.4}
+.result p{color:#28504C!important;margin:0 0 12px!important;font-size:15px!important;line-height:1.75}
+.tag{display:inline-block;color:#07574F;background:#CDECDC;border-radius:9px;font-size:11px;
+ font-weight:800;letter-spacing:.07em;padding:5px 9px;margin-bottom:12px}
+.tag.warn{background:#FFE3B2;color:#68461B}
+.tag.neutral{background:#E3F3DF;color:#185B52}
+.evidence{background:#FFFCF4;border:1.4px solid #8FCABB;border-radius:14px;padding:15px 18px;
+ margin:12px 0;overflow-wrap:anywhere}
+.evidence strong{color:#0B635B!important}
+.evidence p,.evidence small{color:#294A46!important;line-height:1.7}
+.evidence mark{background:#FFE8A1;color:#283D36;border-radius:4px;padding:1px 3px}
+.evidence a,.source-list a{color:#087A6C!important;font-weight:800!important;text-decoration:underline!important}
+.source-button{display:inline-block!important;background:#DCF3E6!important;border:1px solid #8ACBB9;
+ border-radius:9px;color:#0A665C!important;text-decoration:none!important;padding:8px 12px;margin:7px 0}
+.source-button:hover{background:#CCECDD!important}
+.smallnote{font-size:13px!important;color:#52756F!important;line-height:1.7!important}
+#notes-footer{font-size:13px;color:#4D756F;margin-top:24px;border-top:1px solid #A6D3C7;padding-top:14px}
+#source-index{max-height:490px;overflow:auto;background:#FFFCF4;border:1px solid #9CCDBF;
+ border-radius:13px;padding:16px}
+.gradio-container .accordion,.gradio-container .block{border-color:#A2D2C6!important}
 footer{display:none!important}
-@media (max-width:680px){.gradio-container{padding:10px!important}#masthead{padding:18px!important}.panel{padding:16px!important}#ask-workspace{padding:13px!important}}
+@media (max-width:680px){
+  .gradio-container{padding:10px!important}
+  #masthead{padding:18px!important}
+  .panel{padding:16px!important}
+  #ask-workspace{padding:13px!important}
+}
 """
 
 ROBOT = '''<svg width="112" height="112" viewBox="0 0 88 88" aria-label="Pixel robot" role="img" xmlns="http://www.w3.org/2000/svg">
-<rect x="40" y="4" width="8" height="13" fill="#ebc86b"/><rect x="36" y="0" width="16" height="7" fill="#ffe39b"/>
-<rect x="16" y="19" width="56" height="8" fill="#ffce79"/><rect x="8" y="27" width="72" height="42" fill="#da8b65"/>
-<rect x="15" y="34" width="58" height="28" fill="#40192a"/><rect x="24" y="41" width="13" height="12" fill="#ffdf88"/>
-<rect x="51" y="41" width="13" height="12" fill="#ffdf88"/><rect x="39" y="56" width="10" height="3" fill="#ffeda9"/>
-<rect x="0" y="36" width="8" height="19" fill="#ffe1a1"/><rect x="80" y="36" width="8" height="19" fill="#ffe1a1"/>
-<rect x="20" y="69" width="48" height="11" fill="#ab5f4b"/><rect x="26" y="80" width="12" height="7" fill="#e6aa6a"/>
-<rect x="50" y="80" width="12" height="7" fill="#e6aa6a"/></svg>'''
+<rect x="40" y="4" width="8" height="13" fill="#FFE7A3"/><rect x="36" y="0" width="16" height="7" fill="#F4F7CA"/>
+<rect x="16" y="19" width="56" height="8" fill="#B8E5C5"/><rect x="8" y="27" width="72" height="42" fill="#65BFA9"/>
+<rect x="15" y="34" width="58" height="28" fill="#075C53"/><rect x="24" y="41" width="13" height="12" fill="#FFF2B6"/>
+<rect x="51" y="41" width="13" height="12" fill="#FFF2B6"/><rect x="39" y="56" width="10" height="3" fill="#FFF9D7"/>
+<rect x="0" y="36" width="8" height="19" fill="#D7EFD6"/><rect x="80" y="36" width="8" height="19" fill="#D7EFD6"/>
+<rect x="20" y="69" width="48" height="11" fill="#168B78"/><rect x="26" y="80" width="12" height="7" fill="#76CDB5"/>
+<rect x="50" y="80" width="12" height="7" fill="#76CDB5"/></svg>'''
 
 
 def escape(v):
