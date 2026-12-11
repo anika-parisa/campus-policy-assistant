@@ -80,6 +80,16 @@ def main() -> None:
     stats = benchmark(n=50)
     if stats['n'] < 50:
         raise RuntimeError('CPU latency benchmark did not complete.')
+    import subprocess
+    subprocess.check_call(
+        [sys.executable, '-m', 'pytest', '-q',
+         'tests/test_app_step2.py',
+         'tests/test_integration.py',
+         'tests/test_classifier_integration.py',
+         'tests/test_refusal_integration.py'],
+        cwd=str(ROOT),
+    )
+    print('Integrated application and refusal regression tests passed.')
 
 
 
