@@ -302,9 +302,15 @@ def answer(question: str, k: int = 5) -> dict:
     # The later hard "anchor" filter caused unnecessary refusals, even when
     # a high-scoring source contained a relevant policy statement.
     confirmed = (
-        evidence["score"] >= 18.5321
-        and candidate["overlap"] >= 0.30
-        and core_overlap >= 0.35
+        (evidence["score"] >= 18.5321
+         and candidate["overlap"] >= 0.30
+         and core_overlap >= 0.35)
+        # When a short question and the extract share all meaningful terms,
+        # the answer can be explicitly supported despite modest BM25 magnitude.
+        or (evidence["score"] >= 5
+            and candidate["overlap"] >= 0.80
+            and core_overlap >= 0.80
+            and _anchor_coverage(question, candidate["text"]) >= 0.80)
     )
     if not confirmed and legacy_options:
         old_overlap, _, old_core, old_candidate, old_evidence = max(
