@@ -1,0 +1,8 @@
+intent,train,val,test
+academic_procedures,18,7,6
+admissions,23,5,4
+exams_grading,20,6,6
+exchange_mobility,21,5,6
+housing_dorms,22,4,5
+tuition_fees,23,4,5
+TOTAL,127,31,32
