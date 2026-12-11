@@ -36,7 +36,9 @@ def _question_domain(question):
         return "greeting"
     if raw_words & OFF_TOPIC and not (raw_words & (ACADEMIC - {"university", "student", "students"})):
         return "out_of_scope"
-    if "vilnius tech" in raw or "university" in raw or "college" in raw or raw_words & ACADEMIC:
+    # Students often omit "university" from natural follow-up questions.
+    # Let the retriever decide on unclear questions instead of rejecting them here.
+    if len(raw_words) >= 3:
         return "policy"
     return "out_of_scope"
 
@@ -148,12 +150,12 @@ def choose_sentence(question, passage_text):
     for match in SENTENCE.finditer(passage_text):
         raw = match.group()
         stripped = raw.strip()
-        if not stripped:
+        if not stripped or len(stripped) < 12:
             continue
         start = match.start() + len(raw) - len(raw.lstrip())
         end = start + len(stripped)
         shared = q & terms(stripped)
-        if len(shared) < min(2, len(q)):
+        if len(shared) < (1 if len(q) <= 2 else 2):
             continue
         score = len(shared) / max(len(q), 1)
         candidate = (score, -start, stripped, start, end)
@@ -208,7 +210,7 @@ def status():
     return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
             'refusal_threshold_frozen': False,
             'refusal_tuning_available': config is not None,
-            'refusal_method': 'source_overlap_v3',
+            'refusal_method': 'bm25_sentence_development_v4',
             'refusal_tuning_valid_for_current_rule': False}
 
 
@@ -295,32 +297,30 @@ def answer(question: str, k: int = 5) -> dict:
         "candidate_overlap": round(candidate["overlap"], 4),
         "core_overlap": round(core_overlap, 4),
     })
-    # Fail closed when the evidence misses key question terms. A BM25 score by
-    # itself is never treated as confidence that the sentence answers.
-    # Combine two conservative evidence paths. The original calibrated BM25
-    # cutoff refused all five development unanswerable questions, while the
-    # focused matching path prevents off-topic keyword coincidences.
-    anchor_match = _anchor_coverage(question, candidate["text"])
-    strong_match = (
-        core_overlap >= (0.67 if len(core) <= 3 else 0.60)
-        and anchor_match >= (1.0 if len(_anchor_terms(question)) <= 2 else 0.50)
+    # Retain the 30-case development baseline as a fallback. It accepted
+    # 14/25 answerable cases and refused all 5 labelled unanswerable ones.
+    # The later hard "anchor" filter caused unnecessary refusals, even when
+    # a high-scoring source contained a relevant policy statement.
+    confirmed = (
+        evidence["score"] >= 18.5321
+        and candidate["overlap"] >= 0.30
+        and core_overlap >= 0.35
     )
-    if not strong_match and legacy_options:
+    if not confirmed and legacy_options:
         old_overlap, _, old_core, old_candidate, old_evidence = max(
             legacy_options, key=lambda x: (x[0], x[1])
         )
-        old_anchor = _anchor_coverage(question, old_candidate["text"])
         if (old_evidence["score"] >= 18.5321
-                and old_overlap >= 0.30 and old_core >= 0.30
-                and old_anchor >= (1.0 if len(_anchor_terms(question)) <= 2 else 0.50)):
+                and old_overlap >= 0.30 and old_core >= 0.25):
             candidate, evidence, core_overlap = old_candidate, old_evidence, old_core
-            strong_match = True
+            confirmed = True
             data.update({
                 "candidate_score": evidence["score"],
                 "candidate_overlap": round(candidate["overlap"], 4),
                 "core_overlap": round(core_overlap, 4),
             })
-    if not strong_match:
+    # These are provisional development thresholds, NOT semantic proof.
+    if not confirmed:
         data["status"] = "insufficient_evidence"
         data["refusal_message"] = (
             "I found university material on a related topic, but it doesn't "
@@ -328,6 +328,11 @@ def answer(question: str, k: int = 5) -> dict:
             "below or ask a more precise question."
         )
         return data
+    # The cited answer must always be visible among the displayed passages,
+    # even if it came from outside the five highest BM25 ranks.
+    if not any(item["passage_id"] == evidence["passage_id"]
+               for item in data["passages"]):
+        data["passages"] = [evidence] + data["passages"][:max(5, k)-1]
     data.update({
         "answer": candidate["text"],
         "refused": False,
@@ -340,42 +345,55 @@ def answer(question: str, k: int = 5) -> dict:
     return data
 
 def sample_questions(limit=14):
-    """Provide safe development questions and real, tuning-only refusal examples."""
-    path = ROOT / 'data' / 'questions.csv'
-    if not path.exists():
-        path = ROOT / 'questions_team.csv'
-    if not path.exists():
+    """Show answerable *development* examples that currently yield real extracts.
+
+    Never use held-out questions or any gold evidence as inference input.
+    """
+    path = ROOT / "data" / "questions.csv"
+    if not path.is_file():
+        path = ROOT / "questions_team.csv"
+    if not path.is_file():
         return []
-    with path.open(encoding='utf-8-sig', newline='') as file:
+    with path.open(encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
-    seen, result = set(), []
+    result = []
+    accepted_topics = set()
     for row in rows:
-        if row.get('set_split') != 'classification' or not row.get('question'):
+        if row.get("set_split") != "retrieval_tuning":
             continue
-        category = row.get('intent', 'other')
-        if category not in seen:
-            seen.add(category)
-            result.append(f"{category.replace('_',' ').title()} · {row['question']}")
-        if len(result) >= min(limit, 7):
-            break
-    # Only include tuning-set examples which the CURRENT integrated app actually refuses.
-    # These are examples of observed prototype behaviour, not a held-out accuracy claim.
-    examples = 0
-    for row in rows:
-        if row.get('set_split') not in ('retrieval_tuning', 'tuning'):
+        if row.get("type") == "unanswerable":
             continue
-        if row.get('type') != 'unanswerable' or not row.get('question'):
+        question = row.get("question", "")
+        if not question:
             continue
         try:
-            if answer(row['question'])['refused']:
-                result.append(f"Refusal example (tuning) · {row['question']}")
-                examples += 1
+            finding = answer(question)
         except (RuntimeError, ValueError, OSError):
             continue
-        if examples >= 4 or len(result) >= limit:
+        if finding.get("refused") or not finding.get("citation"):
+            continue
+        category = row.get("intent") or "policy"
+        if category not in accepted_topics:
+            result.append(f"Answer example (development) · {question}")
+            accepted_topics.add(category)
+        if len(result) >= min(limit - 4, 9):
+            break
+    for row in rows:
+        if row.get("set_split") != "retrieval_tuning":
+            continue
+        if row.get("type") != "unanswerable":
+            continue
+        question = row.get("question") or ""
+        if not question:
+            continue
+        try:
+            if answer(question).get("refused"):
+                result.append(f"Refusal example (development) · {question}")
+        except (RuntimeError, ValueError, OSError):
+            continue
+        if len(result) >= limit:
             break
     return result[:limit]
-
 
 def source_list():
     path = ROOT / 'data' / 'sources.csv'
