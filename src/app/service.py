@@ -100,7 +100,7 @@ def _sentence_usable(question, sentence):
         return bool(re.search(r"\b(\d{1,2}[:./-]\d{1,2}|20\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\b", t.lower()))
     if kind == "quantity":
         # Merely mentioning a fee does not provide a fee amount.
-        return bool(re.search(r"(?:\\d|eur|€|free|no charge|waived|exempt)", t.lower()))
+        return bool(re.search(r"(?:\d|eur|€|free|no charge|waived|exempt)", t.lower()))
     return True
 
 
