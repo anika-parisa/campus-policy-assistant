@@ -1,0 +1,16 @@
+{
+  "method": "bm25_score_and_sentence_overlap",
+  "calibration_split": "retrieval_tuning",
+  "sample_size": 30,
+  "n_answerable": 25,
+  "n_unanswerable": 5,
+  "min_retrieval_score": 18.5321,
+  "min_sentence_overlap": 0.3,
+  "tuning_decisions": {
+    "answerable_accepted": 14,
+    "answerable_refused": 11,
+    "unanswerable_accepted": 0,
+    "unanswerable_refused": 5
+  },
+  "limitations": "Tuning label agreement is not a semantic correctness test. Final 30-answer human evaluation remains unperformed."
+}
