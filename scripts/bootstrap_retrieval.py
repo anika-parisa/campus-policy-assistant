@@ -28,6 +28,16 @@ def main() -> None:
     sample = predict("How can I apply for student housing?")
     if not sample.category or sample.confidence is None or not 0 <= sample.confidence <= 1:
         raise RuntimeError("The classifier did not produce a valid category and score.")
+    # Verify a real retrieval class, not the initial NotImplementedError scaffold.
+    from src.retrieval.inference import Retrieval
+    retrieved = Retrieval("fixed", "stem", root=str(ROOT / "models" / "retrieval")).search(
+        "How do I apply for student housing?", k=5
+    )
+    if not retrieved or not any(hit.passage.text.strip() for hit in retrieved):
+        raise RuntimeError("The live BM25 retriever returned no indexed evidence.")
+    if not (ROOT / "data" / "sources.csv").read_text(encoding="utf-8").count("DOC-") >= 30:
+        raise RuntimeError("Original source register was not restored.")
+    print("Verified real BM25 search and source register (not scaffold).")
     print("Selected retrieval assets and trained classifier restored and verified.")
     # Reproducible, development-only calibration; never accesses held-out questions.
     from src.app.calibrate_refusal import main as calibrate_refusal
