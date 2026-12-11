@@ -102,8 +102,8 @@ def answer_card(result):
         return ('<section class="result"><span class="tag warn">NO SUPPORTED ANSWER</span>'
                 '<h3>Evidence was not sufficient</h3>'
                 f'<p>{escape(result["refusal_message"])}</p>'
-                '<p class="smallnote">A refusal prevents an unsupported answer from being presented.</p></section>')
-    state = 'CANDIDATE · NOT YET FINALIZED' if result['status'] == 'candidate_unverified' else 'EVIDENCE-BACKED EXTRACT'
+                '<p class="smallnote">Refusal means CPA could not verify adequate evidence in its available sources. It does not prove that the information is unavailable elsewhere.</p></section>')
+    state = 'TUNING-CALIBRATED CANDIDATE · NOT FINAL' if result['status'] == 'candidate_tuning_calibrated' else 'PROVISIONAL CANDIDATE · NOT FINAL'
     cit = result['citation']
     url = safe_url(cit.get('source_url'))
     btn = f'<a class="source-button" href="{url}" target="_blank" rel="noopener noreferrer">Open original document ↗</a>' if url else ''
@@ -145,8 +145,8 @@ def meta_card(result):
             f'<p><strong>Question category:</strong> {escape(category)}{score}</p>'
             f'<p><strong>Status:</strong> {escape(result["evaluation_state"])}</p>'
             '<p class="smallnote">The matching score measures how strongly the search method matched text. '
-            'It is not the probability that the answer is correct. The threshold must be selected using '
-            'the tuning set before the final test is run.</p>'
+            'It is not the probability that the answer is correct. The refusal rule is calibrated on '
+            'development questions only and cannot guarantee factual correctness.</p>'
             f'<p class="smallnote">{escape(DISCLAIMER)}</p></div>')
 
 
@@ -176,16 +176,16 @@ def build_app():
         tabs = gr.Tabs(selected='intro')
         with tabs:
             with gr.Tab('Welcome', id='intro'):
-                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>Ask a university-related question. CPA recognizes its topic, searches university documents, and displays a relevant passage with a link to the original source. When supporting information is missing, CPA explains why no answer was returned.</p><p><strong>Research status:</strong> Real topic classification and document search are connected. Answers remain provisional until the refusal threshold and final evaluation are completed.</p></div>')
+                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>Ask a university-related question. CPA recognizes its topic, searches university documents, and displays a relevant passage with a link to the original source. When supporting information is missing, CPA explains why no answer was returned.</p><p><strong>Research status:</strong> Real topic classification and document search are connected. Refusal behaviour is calibrated using development questions; a final human evaluation is still required.</p></div>')
                 forward = gr.Button('Start exploring →', variant='primary')
             with gr.Tab('Ask a question', id='ask'):
                 with gr.Group(elem_id='ask-workspace'):
                     gr.Markdown('### Find an answer')
                     question = gr.Textbox(label='Type your question', lines=3, placeholder='For example: How do I apply for student housing?', elem_id='student-question')
-                    examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Sample questions were selected from the development set, not the held-out final evaluation set.')
-                    gr.Markdown('<small>**Answerable:** a relevant source may be found. **Unanswerable:** a supported answer should be withheld. The system may still make errors; this is evaluated manually.</small>')
+                    examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Includes classification examples and tuning-only refusal examples verified on the current system; no held-out final questions.')
+                    gr.Markdown('<small>Choose a **Refusal example (tuning)** to see CPA withhold an answer when it cannot verify enough evidence. Refusal does not imply the information does not exist. The system may still make errors.</small>')
                     submit = gr.Button('SEARCH UNIVERSITY DOCUMENTS', elem_id='ask-button')
-                    gr.Markdown('The result below is a provisional extract until refusal thresholds are calibrated and models are frozen.')
+                    gr.Markdown('The answer/refusal decision uses tuning-calibrated rules. Extracted answers remain unverified until the final manual evaluation.')
                 response = gr.HTML('<div class="result"><span class="tag neutral">READY</span><h3>Enter a question to begin.</h3></div>')
                 with gr.Accordion('Search results · passages and scores', open=False):
                     passages = gr.HTML('<div class="evidence">Search results will appear after a question is submitted.</div>')
@@ -202,7 +202,7 @@ def build_app():
                 gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> CPA identifies the topic of the student question.</p><p><strong>2.</strong> It searches university documents for relevant passages.</p><p><strong>3.</strong> It copies a matching sentence from the document, without inventing a new answer.</p><p><strong>4.</strong> If evidence is insufficient, it explains why an answer cannot be provided.</p><p><strong>5.</strong> It displays the original document link and search scores for checking.</p><h3>What does a score mean?</h3><p>The BM25 score reflects how closely the words in a question match the words in a document. It can be larger than 1. It is not a percentage of accuracy.</p></div>')
                 back_intro = gr.Button('← Back to welcome')
             with gr.Tab('Finish', id='finish'):
-                gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The final demonstration will report real test results, including questions that could not be answered reliably.</p></div>')
+                gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The final evaluation will measure supported answers and appropriate refusals using the held-out questions.</p></div>')
                 again = gr.Button('Ask another question')
         forward.click(lambda: gr.Tabs(selected='ask'), outputs=tabs)
         next_docs.click(lambda: gr.Tabs(selected='documents'), outputs=tabs)
