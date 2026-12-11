@@ -30,7 +30,7 @@ def test_refusal_if_retrieval_returns_nothing(monkeypatch):
     monkeypatch.setattr(service, "_retriever", lambda: _Retriever([]))
     result = service.answer("Is there a policy about exam rescheduling?")
     assert result["refused"]
-    assert result["status"] == "refused"
+    assert result["status"] == "no_retrieval"
     assert result["citation"] is None
 
 
