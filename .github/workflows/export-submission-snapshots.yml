@@ -1,0 +1,27 @@
+name: Export CPA submission source snapshots
+on:
+  push:
+    branches:
+      - submission-archive-2026-12-11
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Export pinned academic and live source versions
+        run: |
+          mkdir -p snapshots
+          git archive --format=zip --prefix=campus-policy-assistant-main/ 6d2782de59adbee48868867ae4463785cf3777b3 > snapshots/cpa-main.zip
+          git archive --format=zip --prefix=campus-policy-assistant-v2/ 76b43183865419c12011982d32cd8db16c5e8976 > snapshots/cpa-v2.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpa-submission-source-snapshots
+          path: snapshots/*.zip
+          retention-days: 1
+          compression-level: 0
