@@ -156,8 +156,7 @@ def meta_card(result):
             f'<p><strong>Question category:</strong> {escape(category)}{score}</p>'
             f'<p><strong>Status:</strong> {escape(result["evaluation_state"])}</p>'
             '<p class="smallnote">The matching score measures how strongly the search method matched text. '
-            'It is not the probability that the answer is correct. The revised evidence rule needs recalibration on '
-            'development questions only and cannot guarantee factual correctness.</p>'
+            'It is not the probability that the answer is correct. Please verify the original source.</p>'
             f'<p class="smallnote">{escape(DISCLAIMER)}</p></div>')
 
 
@@ -187,16 +186,14 @@ def build_app():
         tabs = gr.Tabs(selected='intro')
         with tabs:
             with gr.Tab('Welcome', id='intro'):
-                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>Ask a university-related question. CPA recognizes its topic, searches university documents, and displays a relevant passage with a link to the original source. When supporting information is missing, CPA explains why no answer was returned.</p><p><strong>Research status:</strong> Real topic classification and document search are connected. Refusal behaviour is calibrated using development questions; a final human evaluation is still required.</p></div>')
+                gr.HTML('<div class="panel"><h2>Policy questions, with sources</h2><p>Ask a university-related question. CPA recognizes its topic, searches university documents, and displays a relevant passage with a link to the original source. When supporting information is missing, CPA explains why no answer was returned.</p><p><strong>Research status:</strong> Real topic classification and document search are connected. Not every question can be answered from the available sources; always verify the cited original document.</p></div>')
                 forward = gr.Button('Start exploring →', variant='primary')
             with gr.Tab('Ask a question', id='ask'):
                 with gr.Group(elem_id='ask-workspace'):
                     gr.Markdown('### Find an answer')
-                    question = gr.Textbox(label='Type your question', lines=3, placeholder='For example: How do I apply for student housing?', elem_id='student-question')
-                    examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Includes development-only answer examples that currently return extracts, plus refusal examples. No held-out questions.')
-                    gr.Markdown('<small>Choose an **Answer example (development)** to see a source extract, or a **Refusal example (development)** to see a refusal. Refusal does not imply the information does not exist. The system may still make errors.</small>')
+                    question = gr.Textbox(label='Type your question', lines=2, placeholder='For example: Can I retake an exam?', elem_id='student-question')
+                    examples = gr.Dropdown(choices=sample_questions(), label='Or try a suggested question', value=None, allow_custom_value=False, elem_id='question-examples')
                     submit = gr.Button('SEARCH UNIVERSITY DOCUMENTS', elem_id='ask-button')
-                    gr.Markdown('Answer selection is provisional after retrieval improvements; extracted answers require manual evaluation against official sources.')
                 response = gr.HTML('<div class="result"><span class="tag neutral">READY</span><h3>Enter a question to begin.</h3></div>')
                 with gr.Accordion('Search results · passages and scores', open=False):
                     passages = gr.HTML('<div class="evidence">Search results will appear after a question is submitted.</div>')
@@ -213,7 +210,7 @@ def build_app():
                 gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> CPA identifies the topic of the student question.</p><p><strong>2.</strong> It searches university documents for relevant passages.</p><p><strong>3.</strong> It copies a matching sentence from the document, without inventing a new answer.</p><p><strong>4.</strong> If evidence is insufficient, it explains why an answer cannot be provided.</p><p><strong>5.</strong> It displays the original document link and search scores for checking.</p><h3>What does a score mean?</h3><p>The BM25 score reflects how closely the words in a question match the words in a document. It can be larger than 1. It is not a percentage of accuracy.</p></div>')
                 back_intro = gr.Button('← Back to welcome')
             with gr.Tab('Finish', id='finish'):
-                gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The final evaluation will measure supported answers and appropriate refusals using the held-out questions.</p></div>')
+                gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The system may make mistakes. Please verify important decisions with official university documents.</p></div>')
                 again = gr.Button('Ask another question')
         forward.click(lambda: gr.Tabs(selected='ask'), outputs=tabs)
         next_docs.click(lambda: gr.Tabs(selected='documents'), outputs=tabs)
