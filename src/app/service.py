@@ -215,6 +215,7 @@ def answer(question: str, k: int = 5) -> dict:
         return data
     passages = []
     options = []
+    legacy_options = []
     core = _focused_terms(question)
     if not core:
         data["status"] = "insufficient_question"
@@ -250,6 +251,8 @@ def answer(question: str, k: int = 5) -> dict:
         relevance = (0.65 * core_in_sentence + 0.15 * core_in_passage
                      + 0.15 * title_score + 0.05 / (rank + 1))
         options.append((relevance, core_in_sentence, candidate, passage))
+        if rank < 5:
+            legacy_options.append((candidate["overlap"], -rank, core_in_sentence, candidate, passage))
     data["passages"] = sorted(
         passages, key=lambda x: (x["title_overlap"], x["score"]), reverse=True
     )[:max(5, k)]
@@ -269,14 +272,24 @@ def answer(question: str, k: int = 5) -> dict:
     })
     # Fail closed when the evidence misses key question terms. A BM25 score by
     # itself is never treated as confidence that the sentence answers.
-    # Moderate lexical threshold, with stronger safeguards for very short queries.
-    # This remains provisional until judged on development cases.
-    min_core = 0.50 if len(core) <= 3 else 0.45
-    short_ambiguous = (
-        len(core) <= 2 and core_overlap < 1.0
-        and evidence["title_overlap"] < 0.25
-    )
-    if core_overlap < min_core or short_ambiguous:
+    # Combine two conservative evidence paths. The original calibrated BM25
+    # cutoff refused all five development unanswerable questions, while the
+    # focused matching path prevents off-topic keyword coincidences.
+    strong_match = core_overlap >= (0.67 if len(core) <= 3 else 0.60)
+    if not strong_match and legacy_options:
+        old_overlap, _, old_core, old_candidate, old_evidence = max(
+            legacy_options, key=lambda x: (x[0], x[1])
+        )
+        if (old_evidence["score"] >= 18.5321
+                and old_overlap >= 0.30 and old_core >= 0.30):
+            candidate, evidence, core_overlap = old_candidate, old_evidence, old_core
+            strong_match = True
+            data.update({
+                "candidate_score": evidence["score"],
+                "candidate_overlap": round(candidate["overlap"], 4),
+                "core_overlap": round(core_overlap, 4),
+            })
+    if not strong_match:
         data["status"] = "insufficient_evidence"
         data["refusal_message"] = (
             "I found university material on a related topic, but it doesn't "
