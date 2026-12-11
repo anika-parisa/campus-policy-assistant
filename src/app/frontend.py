@@ -101,7 +101,7 @@ def answer_card(result):
     if result["refused"]:
         out_of_scope = result["status"] in ("out_of_scope", "greeting")
         tag = "OUTSIDE DOCUMENT SCOPE" if out_of_scope else "NO CONFIRMED POLICY ANSWER"
-        heading = "How I can help" if out_of_scope else "No supported answer found"
+        heading = "How I can help" if out_of_scope else ("Related documents found; answer not confirmed" if result.get("passages") else "No supported answer found")
         return (
             f'<section class="result"><span class="tag warn">{tag}</span>'
             f'<h3>{heading}</h3>'
@@ -116,7 +116,7 @@ def answer_card(result):
         if url else ""
     )
     return (
-        '<section class="result"><span class="tag">FOUND IN UNIVERSITY DOCUMENTS</span>'
+        '<section class="result"><span class="tag">SOURCE EXTRACT · VERIFY CONTEXT</span>'
         f'<h3>{escape(result["answer"])}</h3>'
         f'<p class="smallnote">Source: {escape(cit["document_id"])}'
         f' · {escape(cit["page_section"])}</p>'
@@ -143,7 +143,7 @@ def evidence_card(result):
             contents = escape(passage_text)
         found.append(f'<section class="evidence"><strong>Result {item["rank"]} · {escape(item["document_id"])}</strong>'
                      f'<p class="smallnote">Text match score: {item["score"]} · {escape(item["page_section"])}</p>'
-                     f'<p>{contents}</p></section>')
+                     f'<p>{contents}</p>{source_link}</section>')
     return ''.join(found)
 
 
@@ -182,7 +182,7 @@ def list_documents():
 def build_app():
     """Creates a multi-page student demonstration with source visibility and no fabricated policy mode."""
     with gr.Blocks(css=CSS, title='Campus Policy Assistant') as ui:
-        gr.HTML(f'<header id="masthead"><div style="display:flex;align-items:center;gap:22px;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:230px"><h1>Campus Policy Assistant (CPA)</h1><p>CPA searches public VILNIUS TECH documents to help students find answers, shows supporting source text, and indicates when a reliable answer cannot be found.</p></div>{ROBOT}</div></header>')
+        gr.HTML(f'<header id="masthead"><div style="display:flex;align-items:center;gap:22px;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:230px"><h1>Campus Policy Assistant (CPA) · V2</h1><p>CPA searches public VILNIUS TECH documents to help students find answers, shows supporting source text, and indicates when a reliable answer cannot be found.</p></div>{ROBOT}</div></header>')
         tabs = gr.Tabs(selected='intro')
         with tabs:
             with gr.Tab('Welcome', id='intro'):
@@ -190,12 +190,12 @@ def build_app():
                 forward = gr.Button('Start exploring →', variant='primary')
             with gr.Tab('Ask a question', id='ask'):
                 with gr.Group(elem_id='ask-workspace'):
-                    gr.Markdown('### Find an answer')
+                    gr.Markdown('### Find an answer\nAsk naturally or choose one of the 28 examples below. Short questions and paraphrases are supported where the documents contain the requested facts.')
                     question = gr.Textbox(label='Type your question', lines=2, placeholder='For example: Can I retake an exam?', elem_id='student-question')
-                    examples = gr.Dropdown(choices=sample_questions(), label='Or try a suggested question', value=None, allow_custom_value=False, elem_id='question-examples')
+                    examples = gr.Dropdown(choices=sample_questions(), label='Choose a sample question (short, detailed or unsupported)', value=None, allow_custom_value=False, elem_id='question-examples')
                     submit = gr.Button('SEARCH UNIVERSITY DOCUMENTS', elem_id='ask-button')
                 response = gr.HTML('<div class="result"><span class="tag neutral">READY</span><h3>Enter a question to begin.</h3></div>')
-                with gr.Accordion('Search results · passages and scores', open=False):
+                with gr.Accordion('Source evidence · related passages and links', open=True):
                     passages = gr.HTML('<div class="evidence">Search results will appear after a question is submitted.</div>')
                 analysis = gr.HTML('')
                 submit.click(run_query, inputs=[question,examples], outputs=[response,passages,analysis])
@@ -207,7 +207,7 @@ def build_app():
                 gr.HTML(list_documents())
                 back_ask = gr.Button('← Back to questions')
             with gr.Tab('How it works', id='method'):
-                gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> CPA identifies the topic of the student question.</p><p><strong>2.</strong> It searches university documents for relevant passages.</p><p><strong>3.</strong> It copies a matching sentence from the document, without inventing a new answer.</p><p><strong>4.</strong> If evidence is insufficient, it explains why an answer cannot be provided.</p><p><strong>5.</strong> It displays the original document link and search scores for checking.</p><h3>What does a score mean?</h3><p>The BM25 score reflects how closely the words in a question match the words in a document. It can be larger than 1. It is not a percentage of accuracy.</p></div>')
+                gr.HTML('<div class="panel"><h2>The process, in plain language</h2><p><strong>1.</strong> CPA identifies the topic of the student question.</p><p><strong>2.</strong> It searches university documents for relevant passages.</p><p><strong>3.</strong> It checks multiple source passages and extracts one or two relevant sentences, without inventing facts. It also searches using normalized terms and common paraphrases.</p><p><strong>4.</strong> If evidence is insufficient, it explains why an answer cannot be provided.</p><p><strong>5.</strong> It displays the original document link and search scores for checking.</p><h3>What does a score mean?</h3><p>Search scores indicate lexical or concept matches. They are not probabilities of answer correctness.</p></div>')
                 back_intro = gr.Button('← Back to welcome')
             with gr.Tab('Finish', id='finish'):
                 gr.HTML('<div class="panel"><h2>Thank you for exploring</h2><p>This university-policy assistant is a research prototype. It is not a replacement for official VILNIUS TECH guidance.</p><p>The system may make mistakes. Please verify important decisions with official university documents.</p></div>')
