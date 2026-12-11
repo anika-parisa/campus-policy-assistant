@@ -19,9 +19,54 @@ ROOT = Path(__file__).resolve().parents[2]
 WORD = re.compile(r"[a-zA-Z0-9]+")
 SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|(?=\n)|$)", re.M)
 
+# Search a wider set of BM25 passages before selecting evidence. The original
+# top-five cutoff frequently missed the relevant university policy entirely.
+EVIDENCE_SEARCH_K = 40
+
+
+@lru_cache(maxsize=1)
+def _stemmer():
+    try:
+        from nltk.stem.snowball import SnowballStemmer
+        return SnowballStemmer("english")
+    except ImportError:
+        return None
+
 
 def terms(text):
-    return {t for t in WORD.findall(text.lower()) if t not in STOP and len(t) > 1}
+    stemmer = _stemmer()
+    words = [t for t in WORD.findall(text.lower()) if t not in STOP and len(t) > 1]
+    return {stemmer.stem(t) if stemmer else t for t in words}
+
+
+@lru_cache(maxsize=1)
+def _document_titles():
+    """Only public document metadata, never question labels or test answers."""
+    result = {}
+    for item in source_list():
+        doc_id = item.get("document_id") or item.get("docID")
+        if doc_id:
+            result[doc_id] = item.get("title") or item.get("file") or ""
+    return result
+
+
+def _title_overlap(question, passage):
+    title = _document_titles().get(passage.get("document_id"), "")
+    qt, tt = terms(question), terms(title)
+    if not qt or not tt:
+        return 0.0
+    return len(qt & tt) / len(qt)
+
+
+def _related_source_message(passages):
+    """Provide a useful route to evidence even when no claim can be verified."""
+    if not passages:
+        return "No passages were returned. Browse the original policy source library."
+    return (
+        "I found related university documents, but not a sufficiently supported "
+        "sentence to answer this exact question. Review the source passages below "
+        "or rephrase the question with a specific programme, fee, deadline, or policy."
+    )
 
 
 def choose_sentence(question, passage_text):
@@ -91,7 +136,8 @@ def status():
     return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
             'refusal_threshold_frozen': False,
             'refusal_tuning_available': config is not None,
-            'refusal_method': config.get('method') if config else 'provisional'}
+            'refusal_method': 'provisional_evidence_first_v2',
+            'refusal_tuning_valid_for_current_rule': False}
 
 
 def answer(question: str, k: int = 5) -> dict:
@@ -103,10 +149,9 @@ def answer(question: str, k: int = 5) -> dict:
             'citation': None, 'highlight': None, 'intent': _intent(question),
             'passages': [], 'disclaimer': DISCLAIMER,
             'status': 'unavailable', 'threshold': config,
-            'evaluation_state': ('TUNING-CALIBRATED PROTOTYPE — final test not run'
-                                 if config else 'PROVISIONAL — refusal not calibrated')}
+            'evaluation_state': 'PROVISIONAL — revised retrieval/answer rule; recalibration required'}
     try:
-        hits = _retriever().search(question, k=k)
+        hits = _retriever().search(question, k=max(k, EVIDENCE_SEARCH_K))
     except (FileNotFoundError, ImportError, OSError, ModuleNotFoundError) as exc:
         data['refusal_message'] = f'Retrieval assets could not be loaded ({type(exc).__name__}).'
         return data
@@ -120,41 +165,56 @@ def answer(question: str, k: int = 5) -> dict:
         passage = {'passage_id': p.passage_id, 'document_id': p.document_id,
                    'source_url': p.source_url, 'page_section': p.page_section,
                    'text': p.text, 'score': round(score, 4), 'rank': rank + 1}
+        passage_title_score = _title_overlap(question, passage)
+        passage['title_overlap'] = round(passage_title_score, 4)
         passages.append(passage)
         candidate = choose_sentence(question, p.text)
         if candidate:
-            options.append((candidate['overlap'], -rank, candidate, passage))
-    data['passages'] = passages
+            # Sentence match is primary; document-title alignment breaks ties.
+            # Do not use any question-set gold labels at inference time.
+            rank_score = (
+                candidate["overlap"]
+                + min(0.20, 0.35 * passage_title_score)
+                + 0.04 / (rank + 1)
+            )
+            options.append((rank_score, candidate, passage))
+    # Show the most helpful source matches, not 40 raw passages.
+    data['passages'] = sorted(
+        passages, key=lambda x: (x['title_overlap'], x['score']), reverse=True
+    )[:max(5, k)]
     if not passages:
         data['status'] = 'refused'
-        data['refusal_message'] = 'No document passages were returned for this question.'
+        data['refusal_message'] = _related_source_message([])
         return data
     if not options:
         data['status'] = 'refused'
-        data['refusal_message'] = (
-            'No sufficiently matching sentence was found in the retrieved passages. '
-            'CPA cannot verify an answer from the available sources.'
-        )
+        data['refusal_message'] = _related_source_message(data['passages'])
         return data
-    _, _, candidate, evidence = max(options, key=lambda x: (x[0], x[1]))
+    _, candidate, evidence = max(options, key=lambda x: x[0])
     data.update({'candidate_score': evidence['score'],
                  'candidate_overlap': round(candidate['overlap'], 4)})
-    if config is not None and (
-        evidence['score'] < float(config['min_retrieval_score'])
-        or candidate['overlap'] < float(config['min_sentence_overlap'])
-    ):
-        data['status'] = 'refused'
-        data['refusal_message'] = (
-            'CPA found passages but could not verify enough supporting evidence '
-            'to answer reliably. Please check the official university sources.'
-        )
+    # The previous absolute BM25 cutoff (18.5321) refused 11/25 answerable
+    # tuning questions. BM25 is corpus-relative, not an answer confidence score.
+    # This evidence-first rule is PROVISIONAL until recalibrated on tuning data.
+    lexical_support = candidate['overlap']
+    title_support = evidence.get('title_overlap', 0.0)
+    sufficient_evidence = (
+        lexical_support >= 0.70
+        or (lexical_support >= 0.50 and title_support >= 0.25)
+    )
+    if not sufficient_evidence:
+        data['status'] = 'related_sources_only'
+        data['refusal_message'] = _related_source_message(data['passages'])
+        data['related_excerpt'] = candidate['text']
+        data['related_source'] = {key: evidence[key]
+                                  for key in ['passage_id', 'document_id', 'source_url', 'page_section']}
         return data
     data.update({'answer': candidate['text'], 'refused': False,
                  'citation': {key: evidence[key]
                               for key in ['passage_id', 'document_id', 'source_url', 'page_section']},
                  'highlight': {key: candidate[key] for key in ['start', 'end', 'text']},
                  'selected_score': evidence['score'],
-                 'status': 'candidate_tuning_calibrated' if config else 'candidate_unverified'})
+                 'status': 'candidate_unverified'})
     return data
 
 
