@@ -27,6 +27,14 @@ def _load_model():
 
     labels = json.loads(label_path.read_text(encoding="utf-8"))
     model = joblib.load(model_path)  # Only load the trusted artifact from the team repository.
+    # Older sklearn releases expect this parameter, but newer serialized
+    # LogisticRegression models may no longer include it.
+    from sklearn.linear_model import LogisticRegression
+
+    classifier = model.steps[-1][1] if hasattr(model, "steps") else model
+    if isinstance(classifier, LogisticRegression) and not hasattr(classifier, "multi_class"):
+        classifier.multi_class = "auto"
+
     classes = [str(x) for x in model.classes_]
     if len(labels) != len(classes) or set(labels) != set(classes):
         raise ValueError(f"Classifier label mismatch: {labels!r} vs {classes!r}")
