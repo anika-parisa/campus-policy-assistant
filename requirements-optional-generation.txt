@@ -1,0 +1,5 @@
+# Optional experimental wording model; baseline app does not import these.
+# Install after requirements.txt in Colab or an adequately provisioned CPU host.
+transformers>=4.45,<5
+torch>=2.3,<3
+sentencepiece>=0.2,<1
