@@ -24,8 +24,12 @@ def create_manual_rating_sheet(confirm_freeze: bool = False) -> Path:
     )
     if retrieval != {'strategy': 'fixed', 'variant': 'stem'}:
         raise RuntimeError('Unexpected retrieval config; review and freeze it first.')
-    if _refusal_config() is None:
-        raise RuntimeError('Select refusal thresholds with tuning data before final evaluation.')
+    config = _refusal_config()
+    if not config or config.get("thresholds_validated") is not True:
+        raise RuntimeError(
+            "The revised answer/refusal rule has not been calibrated and frozen. "
+            "Do not execute the held-out final evaluation yet."
+        )
     with (ROOT / 'data' / 'questions.csv').open(encoding='utf-8-sig', newline='') as fh:
         final = [r for r in csv.DictReader(fh)
                  if r.get('set_split') == 'retrieval_final']
