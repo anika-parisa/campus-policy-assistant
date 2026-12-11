@@ -53,6 +53,18 @@ Eight failure cases were identified for the selected configuration:
 - One gold-evidence mapping failure.
 
 The analysis was extended to 20 configuration-level failure cases by including additional failures from alternative retrieval variants.
+### Measured development improvement
+
+With fixed-size chunking unchanged, applying lowercase normalization and stemming to BM25 improved performance on the 25 answerable tuning questions.
+
+| Metric | Original BM25 | Stemmed BM25 |
+|---|---:|---:|
+| Recall@1 | 0.56 | 0.64 |
+| Recall@3 | 0.56 | 0.68 |
+| Recall@5 | 0.60 | 0.68 |
+| MRR | 0.5782 | 0.6659 |
+
+Recall@3 improved by 12 percentage points, demonstrating the benefit of preprocessing for reducing lexical mismatch. This comparison is recorded in `results/retrieval/tuning_metrics.csv`.
 
 ### Limitations
 
