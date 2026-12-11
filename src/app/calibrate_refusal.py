@@ -31,6 +31,10 @@ def main() -> dict:
             "candidate_overlap": result.get("candidate_overlap"),
             "source_document": (result.get("citation") or {}).get("document_id", ""),
             "decision_status": result["status"],
+            "retrieval_score": result.get("candidate_score"),
+            "sentence_overlap": result.get("candidate_overlap"),
+            "question": row["question"],
+            "answer_excerpt": (result.get("answer") or "")[:180],
         })
 
     accepted = sum(r["expected_answerable"] and r["produced_extract"]
@@ -74,6 +78,12 @@ def main() -> dict:
     )
     from src.app.service import _refusal_config
     _refusal_config.cache_clear()
+    # Review only development tuning cases; no final questions or labels accessed.
+    print("DEVELOPMENT UNANSWERABLE CASES:", json.dumps([
+        {key: item[key] for key in ("question_id", "produced_extract",
+         "retrieval_score", "sentence_overlap", "question", "answer_excerpt")}
+        for item in diagnostics if not item["expected_answerable"]
+    ]))
     print("DEVELOPMENT DIAGNOSTICS (NOT FINAL EVALUATION):", json.dumps(config))
     return config
 
