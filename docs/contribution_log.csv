@@ -1,1 +1,9 @@
 date,member,task,hours,commit_or_artifact,notes
+2026-12-10,Kevser,Question dataset preparation,4,data/questions.csv,Question and evidence preparation
+2026-12-10,Kevser,Chunking and preprocessing,1.5,src/retrieval/chunking.py,Fixed-size and section-based chunking
+2026-12-10,Kevser,Retrieval implementation,2.5,src/retrieval/,BM25 and multilingual E5
+2026-12-10,Kevser,Index construction,1,models/retrieval/,Saved retrieval indexes
+2026-12-10,Kevser,Tuning evaluation,1.5,results/retrieval/tuning_metrics.csv,Eight configurations compared
+2026-12-11,Kevser,Error analysis,1.5,results/retrieval/error_analysis.csv,20 categorized retrieval cases
+2026-12-11,Kevser,Final evaluation,1,results/retrieval/final_metrics.csv,Recall and MRR results
+2026-12-11,Kevser,Documentation,1,docs/model_card.md,Methods results and limitations
