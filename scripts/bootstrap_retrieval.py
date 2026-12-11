@@ -75,6 +75,12 @@ def main() -> None:
     if calibration['calibration_split'] != 'retrieval_tuning':
         raise RuntimeError('Refusal calibration used a non-tuning split.')
     print("Refusal tuning complete; final manual evaluation remains pending.")
+    # Record real CPU response times on 50 development questions.
+    from src.app.benchmark import benchmark
+    stats = benchmark(n=50)
+    if stats['n'] < 50:
+        raise RuntimeError('CPU latency benchmark did not complete.')
+
 
 
 if __name__ == "__main__":
