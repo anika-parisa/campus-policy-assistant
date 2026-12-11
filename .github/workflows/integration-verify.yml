@@ -1,0 +1,45 @@
+name: CPA integrated baseline verification
+
+on:
+  push:
+    branches:
+      - integration-all-team-contributions-2026-12-11
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout integrated branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Restore classifier and retriever and run smoke tests
+        run: python scripts/bootstrap_retrieval.py
+      - name: Verify the exact frozen baseline remains unchanged
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from src.app.final_evaluation import _check_frozen_baseline, FREEZE_PATH
+          _check_frozen_baseline()
+          r = json.loads(FREEZE_PATH.read_text(encoding="utf-8"))
+          assert r["status"] == "human_attested_frozen"
+          print("Freeze manifest matches restored classifier, BM25 index, sources and application.")
+          summary = json.loads(Path("results/answering/final_manual_summary.json").read_text())
+          assert summary["n"] == 30
+          assert summary["rating_counts"] == {
+              "correct+supported": 7,
+              "correct+unsupported": 0,
+              "correctly refused": 5,
+              "wrong": 18,
+          }
+          print("Final summary matches the preserved 30-case handoff.")
+          PY

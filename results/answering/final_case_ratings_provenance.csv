@@ -1,0 +1,31 @@
+question_id,human_rating,refused,review_provenance
+D-061,wrong,false,ai_assisted_pending_human_confirmation
+D-062,wrong,true,ai_assisted_pending_human_confirmation
+D-063,wrong,true,ai_assisted_pending_human_confirmation
+D-064,wrong,false,ai_assisted_pending_human_confirmation
+D-065,correct+supported,false,ai_assisted_pending_human_confirmation
+D-066,correctly refused,true,ai_assisted_pending_human_confirmation
+D-067,wrong,true,ai_assisted_pending_human_confirmation
+D-068,wrong,true,ai_assisted_pending_human_confirmation
+D-069,wrong,true,ai_assisted_pending_human_confirmation
+D-070,correctly refused,true,ai_assisted_pending_human_confirmation
+K-081,correct+supported,false,ai_assisted_pending_human_confirmation
+K-082,correct+supported,false,ai_assisted_pending_human_confirmation
+K-083,wrong,false,ai_assisted_pending_human_confirmation
+K-084,correct+supported,false,ai_assisted_pending_human_confirmation
+K-085,wrong,true,ai_assisted_pending_human_confirmation
+K-086,wrong,false,ai_assisted_pending_human_confirmation
+K-087,wrong,false,ai_assisted_pending_human_confirmation
+K-088,wrong,false,ai_assisted_pending_human_confirmation
+K-089,wrong,false,ai_assisted_pending_human_confirmation
+K-090,correctly refused,true,ai_assisted_pending_human_confirmation
+A-081,wrong,true,ai_assisted_pending_human_confirmation
+A-082,correct+supported,false,ai_assisted_pending_human_confirmation
+A-083,wrong,true,ai_assisted_pending_human_confirmation
+A-084,correct+supported,false,ai_assisted_pending_human_confirmation
+A-085,wrong,false,ai_assisted_pending_human_confirmation
+A-086,wrong,false,ai_assisted_pending_human_confirmation
+A-087,correct+supported,false,ai_assisted_pending_human_confirmation
+A-088,wrong,false,ai_assisted_pending_human_confirmation
+A-089,correctly refused,true,ai_assisted_pending_human_confirmation
+A-090,correctly refused,true,ai_assisted_pending_human_confirmation

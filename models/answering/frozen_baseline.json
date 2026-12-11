@@ -1,0 +1,39 @@
+{
+  "status": "human_attested_frozen",
+  "frozen_at_utc": "2026-12-11T04:29:20.376325+00:00",
+  "selection_note": "Human attestation: model choice, code, dataset, reference evidence and development refusal trade-off were reviewed before final export.",
+  "files_sha256": {
+    "src/app/service.py": "5b7ae1b0111bf91d71a35c9b745729ae2af2312c485200b76a4531f2a863787a",
+    "src/app/api.py": "28e1bc865a510952ea64bd3f2552772acae779301cfc66d1d9070248a2c546ae",
+    "src/classification/inference.py": "d12f6e6213b192b780e7e83e3cb8a5d3d7354f6febf7054ad9ce57a38c097c77",
+    "src/retrieval/inference.py": "9f5081b19693b5deb7dab34b26749a80d3474ce92712da7bb5734fb5d301f1a1",
+    "src/retrieval/build_index.py": "43e86dcff0c8ce764af241caaadb201801eaf15f4a9189dc40b195af6c5ee95f",
+    "src/retrieval/chunking.py": "eae03506f1289608bf60dc3ef1e6550daed182b624b8d07899d2a20d469adf82",
+    "src/common.py": "95fecc77db5cfbfe7248e27b9b0ae784ff559529ac960499ee1dc09fdcc54aa0",
+    "models/classifier/tfidf/model.joblib.b64": "a77971c6ab147150b314a13a1eaab8a7902a5504f143d309f8c9f54b620e03f1",
+    "models/classifier/tfidf/model.joblib": "cb69d48d6454c23a442678dca41ff99d1366ff9bfd34a7aecb784192d34d0917",
+    "models/retrieval/fixed.csv": "4206f87d1bf9968d95bad73fb2e1dd831226486a0b7ba2a1fc91faa640c23603",
+    "models/retrieval/fixed_stem.pkl": "ea02bc9bad3e807ed3f54a97739b75f3468142a4e450bf81ca1abc56fd095c71",
+    "models/classifier/tfidf/labels.json": "b4e43ae9be86c07920498599a0457622e771338ea3a65e0bd88fdbf0ac3d5a5b",
+    "models/retrieval/selected.json": "2df47b34e90cb622bb14835aa2347f84a2df63b5d5365396859c39da124f6a10",
+    "models/answering/refusal_tuning.json": "67ac0e52c8c46fe45da6a2fb4d9f9904ede59e1e0e34b4e2f632e66b2dc3701e",
+    "data/sources.csv": "2daa5f500c6ae242912314edef87644069259b3de872e0f9ecdd3bafd0bc588e",
+    "assets/retrieval_handoff.zip.b64": "cfa1e33a929642dc4a32018fb03bc7851f82a6c2f1147d1fc9b51327e0dfe6a8",
+    "data/questions.csv": "9e06336c30153e946cac3e1ae8b2b489206f9103a2ee9cc3ac9afc5511f03669"
+  },
+  "development_diagnostics": {
+    "method": "source_overlap_v3",
+    "calibration_split": "retrieval_tuning",
+    "sample_size": 30,
+    "n_answerable": 25,
+    "n_unanswerable": 5,
+    "thresholds_validated": false,
+    "tuning_decisions": {
+      "answerable_accepted": 12,
+      "answerable_refused": 13,
+      "unanswerable_accepted": 0,
+      "unanswerable_refused": 5
+    },
+    "limitations": "Exploratory tuning-set diagnostics only. No human semantic verification or held-out final evaluation has been completed."
+  }
+}

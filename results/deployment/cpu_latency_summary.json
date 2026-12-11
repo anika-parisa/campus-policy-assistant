@@ -1,0 +1,12 @@
+{
+  "n": 50,
+  "median_ms": 2.54,
+  "mean_ms": 2.53,
+  "max_ms": 2.94,
+  "python": "3.11.11",
+  "processor": "x86_64",
+  "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.36",
+  "split": "classification",
+  "note": "Warm CPU integrated latency on 50 development questions, measured during Render build on 2026-12-11. Not answer quality.",
+  "source": "Render build logs for deploy dep-dcdku3l6e07s739fjo50"
+}
