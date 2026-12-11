@@ -1,0 +1,22 @@
+name: CPA experimental paraphrase and answer safety
+
+on:
+  push:
+    branches:
+      - feature/paraphrase-and-evidence-safety
+  workflow_dispatch:
+
+jobs:
+  development-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Restore original assets and run integration tests, no final evaluation
+        run: python scripts/bootstrap_retrieval.py
+      - name: Validate natural prompt tests
+        run: python -m pytest -q tests/test_paraphrase_safe.py
