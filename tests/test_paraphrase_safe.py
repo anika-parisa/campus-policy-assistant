@@ -98,3 +98,41 @@ def test_related_but_unrelated_policy_sentence_is_refused(monkeypatch):
     result = service.answer("Can I retake a failed exam?")
     assert result["refused"]
     assert result["answer"] == ""
+
+
+def test_paraphrased_grade_appeal(monkeypatch):
+    passage = "Students may appeal grades within five working days."
+    monkeypatch.setattr(service, "_retriever", lambda: Lookup(original=[hit(passage)]))
+    result = service.answer("What should I do if I disagree with my mark?")
+    assert not result["refused"]
+    assert result["answer"] == passage
+
+
+def test_deposit_is_not_room_price(monkeypatch):
+    passage = "The dormitory deposit is 150 EUR."
+    monkeypatch.setattr(service, "_retriever", lambda: Lookup(original=[hit(passage)]))
+    assert service.answer("Dormitory prices?")["refused"]
+    monkeypatch.setattr(service, "_retriever", lambda: Lookup(original=[hit(passage)]))
+    result = service.answer("How much is the accommodation deposit?")
+    assert not result["refused"]
+    assert result["answer"] == passage
+
+
+def test_no_free_parking_inference(monkeypatch):
+    passage = "Dormitory parking is available to students."
+    monkeypatch.setattr(service, "_retriever", lambda: Lookup(original=[hit(passage)]))
+    assert service.answer("Can I get free dormitory parking?")["refused"]
+
+
+def test_numeric_value_not_inferred_from_section_number(monkeypatch):
+    passage = "Section 12 describes the dormitory room price."
+    monkeypatch.setattr(service, "_retriever", lambda: Lookup(original=[hit(passage)]))
+    assert service.answer("How much does a dorm room cost?")["refused"]
+
+
+def test_related_passages_display_source_links():
+    from src.app.frontend import evidence_card
+    result = {"passages": [{"text": "Related source text.", "passage_id": "p1",
+                             "document_id": "D1", "rank": 1, "score": 2,
+                             "page_section": "Housing", "source_url": "https://example.org/housing"}]}
+    assert 'href="https://example.org/housing"' in evidence_card(result)
