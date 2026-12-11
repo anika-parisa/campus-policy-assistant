@@ -25,6 +25,32 @@ Do not freeze before reviewing the latest teammate branches and selected
 retrieval assets. Keep the freeze/results files outside Colab, which uses
 temporary runtime storage.
 
+## Frozen 30-question outcome review (2026-12-11)
+
+The exported frozen-baseline test contains **30 cases**, with **7
+citation-supported extracts, 5 correct refusals, and 18 incorrect outcomes**
+(10 wrong/incomplete extracts + 8 over-refusals). **12/30 = 40.0%**
+acceptable decisions under the current review rubric; the proportion of
+correct supported extracts alone is **7/30 = 23.3%**.
+
+**Important review status:** These labels were prefilled through an
+AI-assisted policy-evidence review and need independent human confirmation
+before being represented as a blinded/manual academic evaluation. Results
+were not used to retune the frozen baseline. The existing refusal
+threshold was **not formally validated**.
+
+- [Freeze manifest](models/answering/frozen_baseline.json)
+- [Machine-readable final summary](results/answering/final_manual_summary.json)
+- [Per-question rating and provenance register](results/answering/final_case_ratings_provenance.csv)
+- [Held-out evaluation analysis and improvement roadmap](docs/FINAL_HELDOUT_EVALUATION_2026-12-11.md)
+- [Anika Colab evaluation guide](docs/ANIKA_FINAL_EVALUATION_GUIDE.md)
+
+**Merge status:** The application [pull request #2](https://github.com/anika-parisa/campus-policy-assistant/pull/2)
+is a draft; Daria's [PR #1](https://github.com/anika-parisa/campus-policy-assistant/pull/1)
+and Kevser's [PR #3](https://github.com/anika-parisa/campus-policy-assistant/pull/3)
+require cross-branch reconciliation, integration tests, and frozen-build
+traceability before the complete project should be merged into `main`.
+
 ## Required extractive baseline and current evaluation state
 
 The official baseline preserves Daria's saved TF-IDF classifier, Kevser's
@@ -37,8 +63,8 @@ Last confirmed development-only diagnostics (not final accuracy):
 12 of 25 answerable tuning questions produced extracts; all 5 labelled
 unanswerable tuning questions were refused. These are decision counts,
 not independently verified correctness or source-support rates.
-The mandatory held-out 30-question **end-to-end answer evaluation** has not
-been run or manually rated in this branch. Kevser's separate final retrieval
+The held-out 30-question **end-to-end answer evaluation** has been exported
+and AI-assisted ratings have been compiled; independent human sign-off remains outstanding. Kevser's separate final retrieval
 experiment has been executed on her own retrieval branch; do not confuse those
 two evaluations.
 
