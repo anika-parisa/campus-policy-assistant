@@ -141,6 +141,8 @@ def evidence_card(result):
                 contents = escape(passage_text)
         else:
             contents = escape(passage_text)
+        source_url = safe_url(item.get("source_url"))
+        source_link = (f'<a class="source-button" href="{source_url}" target="_blank" rel="noopener noreferrer">Open original source</a>' if source_url else "")
         found.append(f'<section class="evidence"><strong>Result {item["rank"]} · {escape(item["document_id"])}</strong>'
                      f'<p class="smallnote">Text match score: {item["score"]} · {escape(item["page_section"])}</p>'
                      f'<p>{contents}</p>{source_link}</section>')
