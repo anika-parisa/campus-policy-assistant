@@ -47,7 +47,8 @@ def main() -> None:
          'tests/test_integration.py',
          'tests/test_classifier_integration.py',
          'tests/test_refusal_integration.py',
-         'tests/test_optional_generation.py'],
+         'tests/test_optional_generation.py',
+         'tests/test_final_evaluation_guard.py'],
         cwd=str(ROOT),
     )
     print('Integrated application and refusal regression tests passed.')
