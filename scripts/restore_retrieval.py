@@ -17,7 +17,23 @@ def restore_retrieval(root: Path = ROOT) -> None:
             target = (root / member.filename).resolve()
             if target != root and root not in target.parents:
                 raise RuntimeError(f"Unsafe retrieval archive path: {member.filename}")
-        bundle.extractall(root)
+        # Never overwrite newer teammate-authored assets after branch integration.
+        # The bundled archive is a fallback for missing artifacts only.
+        restored = []
+        preserved = []
+        for member in bundle.infolist():
+            target = (root / member.filename).resolve()
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if target.is_file():
+                preserved.append(member.filename)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(member, "r") as source, target.open("xb") as dest:
+                import shutil
+                shutil.copyfileobj(source, dest)
+            restored.append(member.filename)
     expected = [
         "models/retrieval/selected.json",
         "models/retrieval/fixed.csv",
@@ -29,7 +45,7 @@ def restore_retrieval(root: Path = ROOT) -> None:
     missing = [p for p in expected if not (root / p).is_file()]
     if missing:
         raise RuntimeError(f"Retrieval assets missing after restoration: {missing}")
-    print("Selected BM25 retrieval handoff restored from repository asset.")
+    print(f"Retrieval fallback restored {len(restored)} missing files; preserved {len(preserved)} existing files.")
 
 if __name__ == "__main__":
     restore_retrieval()
