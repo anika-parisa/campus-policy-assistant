@@ -23,9 +23,17 @@ FROZEN_FILES = [
     "src/app/api.py",
     "src/classification/inference.py",
     "src/retrieval/inference.py",
+    "src/retrieval/build_index.py",
+    "src/retrieval/chunking.py",
+    "src/common.py",
     "models/classifier/tfidf/model.joblib.b64",
+    "models/classifier/tfidf/model.joblib",
+    "models/retrieval/fixed.csv",
+    "models/retrieval/fixed_stem.pkl",
     "models/classifier/tfidf/labels.json",
     "models/retrieval/selected.json",
+    "models/answering/refusal_tuning.json",
+    "data/sources.csv",
     "assets/retrieval_handoff.zip.b64",
     "data/questions.csv",
 ]
@@ -116,26 +124,32 @@ def create_manual_rating_sheet(confirm_freeze: bool = False) -> Path:
               'system_status', 'refused', 'verbatim_answer', 'document_id',
               'passage_id', 'source_url', 'source_section',
               'human_rating', 'reviewer_notes']
-    with target.open('x', encoding='utf-8', newline='') as fh:
+    # Compute ALL 30 answers before creating any file. A runtime exception must
+    # not leave behind a partial output that blocks the one-time export.
+    records = []
+    for row in final:
+        result = answer(row['question'])
+        cite = result.get('citation') or {}
+        records.append({
+            'question_id': row['question_id'],
+            'question': row['question'],
+            'predicted_category': (result.get('intent') or {}).get('category'),
+            'system_status': result['status'],
+            'refused': result['refused'],
+            'verbatim_answer': result['answer'],
+            'document_id': cite.get('document_id', ''),
+            'passage_id': cite.get('passage_id', ''),
+            'source_url': cite.get('source_url', ''),
+            'source_section': cite.get('page_section', ''),
+            'human_rating': '',
+            'reviewer_notes': '',
+        })
+    if len(records) != 30 or len({r['question_id'] for r in records}) != 30:
+        raise RuntimeError('Invalid final output: expected 30 unique questions.')
+    with target.open('x', encoding='utf-8-sig', newline='') as fh:
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
-        for row in final:
-            result = answer(row['question'])
-            cite = result.get('citation') or {}
-            writer.writerow({
-                'question_id': row['question_id'],
-                'question': row['question'],
-                'predicted_category': (result.get('intent') or {}).get('category'),
-                'system_status': result['status'],
-                'refused': result['refused'],
-                'verbatim_answer': result['answer'],
-                'document_id': cite.get('document_id', ''),
-                'passage_id': cite.get('passage_id', ''),
-                'source_url': cite.get('source_url', ''),
-                'source_section': cite.get('page_section', ''),
-                'human_rating': '',
-                'reviewer_notes': '',
-            })
+        writer.writerows(records)
     print('FINAL HUMAN REVIEW FILE CREATED ONCE:', target)
     print('Assign each row one of: correct+supported, correct+unsupported, wrong, correctly refused.')
     return target
