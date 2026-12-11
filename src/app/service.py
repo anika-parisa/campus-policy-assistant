@@ -47,11 +47,11 @@ def _focused_terms(text):
 
 def _question_kind(question):
     q = question.lower().strip()
-    if re.search(r"\\b(when|deadline|date|how long)\\b", q):
+    if re.search(r"\b(when|deadline|date|how long)\b", q):
         return "when"
-    if re.search(r"\\b(how much|cost|price|fee|amount)\\b", q):
+    if re.search(r"\b(how much|cost|price|fee|amount)\b", q):
         return "quantity"
-    if re.search(r"\\b(how|steps|procedure|apply|register|submit)\\b", q):
+    if re.search(r"\b(how|steps|procedure|apply|register|submit)\b", q):
         return "procedure"
     return "general"
 
@@ -64,9 +64,9 @@ def _sentence_usable(question, sentence):
         return False
     kind = _question_kind(question)
     if kind == "when":
-        return bool(re.search(r"\\b(\\d{1,2}[:./-]\\d{1,2}|20\\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\\b", t.lower()))
+        return bool(re.search(r"\b(\d{1,2}[:./-]\d{1,2}|20\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\b", t.lower()))
     if kind == "quantity":
-        return bool(re.search(r"(?:\\d|eur|€|credit|ects|free|cost|tuition|fee)", t.lower()))
+        return bool(re.search(r"(?:\d|eur|€|credit|ects|free|cost|tuition|fee)", t.lower()))
     return True
 
 
