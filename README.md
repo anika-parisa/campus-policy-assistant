@@ -10,6 +10,23 @@ The pastel-teal, sage, cream and yellow Gradio interface is hosted on Render fro
 
 Daria's saved TF-IDF intent classifier is integrated alongside the selected BM25 retrieval index. The provisional source-evidence rule is under development; its held-out end-to-end final evaluation remains pending. The second classifier's final test results have not yet been verified. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
 
+## V2 post-evaluation deployment (2026-12-11)
+
+The app branch now implements additional vocabulary and phrase normalization,
+a secondary concept-normalized BM25 index over the restored corpus, reciprocal
+rank fusion, multiple verbatim evidence candidates, answer-type checks, and
+28 sample questions. Source links are displayed for related documents even
+when a requested claim cannot be supported. The original classifier and
+selected retrieval assets remain unchanged. No paid API or neural semantic
+model is required.
+
+These post-evaluation changes are **not** the frozen baseline evaluated below.
+The recorded 30-case results must not be attributed to V2. V2 requires its
+own independent answer-quality assessment; lexical overlap does not establish
+semantic correctness. Regression tests use synthetic examples and the build
+runs the existing development-only diagnostics. The held-out labels are not
+used for model selection.
+
 ## Finalization workflow (Colab)
 
 The corrected [Anika Colab notebook](notebooks/Anika.ipynb) contains the
