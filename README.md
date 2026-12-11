@@ -10,16 +10,31 @@ The pastel-teal, sage, cream and yellow Gradio interface is hosted on Render fro
 
 Daria's saved TF-IDF intent classifier is integrated alongside the selected BM25 retrieval index. The provisional source-evidence rule is under development; its held-out end-to-end final evaluation remains pending. The second classifier's final test results have not yet been verified. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
 
+## Finalization workflow (Colab)
+
+The corrected [Anika Colab notebook](notebooks/Anika.ipynb) contains the
+full evaluation workflow, including **disabled-by-default** steps for
+human-approved baseline freezing, the **one-time** 30-question held-out
+response export, manual ratings upload, final result summary and ZIP download.
+It does not run the protected 30-question test on **Run all**.
+
+Follow the [step-by-step final evaluation guide](docs/ANIKA_FINAL_EVALUATION_GUIDE.md).
+The development-only recorded decision counts are **12/25 answerable extracts**
+and **5/5 correctly refused unanswerable cases**, not accuracy estimates.
+Do not freeze before reviewing the latest teammate branches and selected
+retrieval assets. Keep the freeze/results files outside Colab, which uses
+temporary runtime storage.
+
 ## Required extractive baseline and current evaluation state
 
 The official baseline preserves Daria's saved TF-IDF classifier, Kevser's
 selected fixed/stem BM25 retrieval interface, Anika's source-backed sentence
 extraction/refusal, FastAPI and Gradio. Classification and BM25 scores are **not**
-probabilities that an answer is correct. The current source-overlap-v3 refusal
+probabilities that an answer is correct. The current heuristic sentence-overlap refusal
 rule remains **provisional** and requires human verification.
 
 Last confirmed development-only diagnostics (not final accuracy):
-11 of 25 answerable tuning questions produced extracts; all 5 labelled
+12 of 25 answerable tuning questions produced extracts; all 5 labelled
 unanswerable tuning questions were refused. These are decision counts,
 not independently verified correctness or source-support rates.
 The mandatory held-out 30-question **end-to-end answer evaluation** has not
