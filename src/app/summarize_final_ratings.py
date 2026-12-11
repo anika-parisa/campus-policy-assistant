@@ -33,11 +33,24 @@ def summarize(path=None) -> dict:
         )
     if len({row.get("question_id") for row in rows}) != 30:
         raise ValueError("Duplicate or missing question identifiers.")
+    for index, (row, label) in enumerate(zip(rows, labels), start=1):
+        refused = str(row.get("refused", "")).strip().lower() in {"true", "1", "yes"}
+        if label == "correctly refused" and not refused:
+            raise ValueError(f"Row {index}: cannot rate an answered response as correctly refused.")
+        if label in {"correct+supported", "correct+unsupported"} and refused:
+            raise ValueError(f"Row {index}: cannot rate a refusal as an extracted answer.")
     counts = Counter(labels)
     summary = {
         "n": 30,
         "rating_counts": {key: counts.get(key, 0) for key in sorted(ALLOWED)},
         "correct_and_supported_fraction": counts.get("correct+supported", 0) / 30,
+        "supported_answer_or_correct_refusal_fraction": (
+            counts.get("correct+supported", 0) + counts.get("correctly refused", 0)
+        ) / 30,
+        "rated_refusals": sum(
+            str(row.get("refused", "")).strip().lower() in {"true", "1", "yes"}
+            for row in rows
+        ),
         "evaluated_system": "required_frozen_extractive_baseline",
         "note": "Descriptive final held-out ratings; not used for threshold tuning.",
     }
