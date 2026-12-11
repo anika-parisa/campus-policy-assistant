@@ -193,8 +193,8 @@ def build_app():
                 with gr.Group(elem_id='ask-workspace'):
                     gr.Markdown('### Find an answer')
                     question = gr.Textbox(label='Type your question', lines=3, placeholder='For example: How do I apply for student housing?', elem_id='student-question')
-                    examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Includes classification examples and tuning-only refusal examples verified on the current system; no held-out final questions.')
-                    gr.Markdown('<small>Choose a **Refusal example (tuning)** to see CPA withhold an answer when it cannot verify enough evidence. Refusal does not imply the information does not exist. The system may still make errors.</small>')
+                    examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Includes development-only answer examples that currently return extracts, plus refusal examples. No held-out questions.')
+                    gr.Markdown('<small>Choose an **Answer example (development)** to see a source extract, or a **Refusal example (development)** to see a refusal. Refusal does not imply the information does not exist. The system may still make errors.</small>')
                     submit = gr.Button('SEARCH UNIVERSITY DOCUMENTS', elem_id='ask-button')
                     gr.Markdown('Answer selection is provisional after retrieval improvements; extracted answers require manual evaluation against official sources.')
                 response = gr.HTML('<div class="result"><span class="tag neutral">READY</span><h3>Enter a question to begin.</h3></div>')
