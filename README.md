@@ -53,7 +53,9 @@ python -m src.app.final_evaluation --confirm-freeze
 The second command exports `results/answering/final_manual_rating_template.csv`.
 Anika must independently review all 30 responses and evidence and record
 **correct+supported**, **correct+unsupported**, **wrong**, or
-**correctly refused**. Save the original output and manual counts.
+**correctly refused**. Once all 30 ratings have been entered and saved, run
+`python -m src.app.summarize_final_ratings` to create the final counts JSON.
+Save the original output and manual counts.
 Do not retune on the held-out results; do not commit a completed test until
 the selected configuration is final. A freeze fingerprint check prevents
 silent modifications to the baseline before that one-time export.
