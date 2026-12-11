@@ -269,8 +269,14 @@ def answer(question: str, k: int = 5) -> dict:
     })
     # Fail closed when the evidence misses key question terms. A BM25 score by
     # itself is never treated as confidence that the sentence answers.
-    min_core = 0.67 if len(core) <= 3 else 0.60
-    if core_overlap < min_core:
+    # Moderate lexical threshold, with stronger safeguards for very short queries.
+    # This remains provisional until judged on development cases.
+    min_core = 0.50 if len(core) <= 3 else 0.45
+    short_ambiguous = (
+        len(core) <= 2 and core_overlap < 1.0
+        and evidence["title_overlap"] < 0.25
+    )
+    if core_overlap < min_core or short_ambiguous:
         data["status"] = "insufficient_evidence"
         data["refusal_message"] = (
             "I found university material on a related topic, but it doesn't "
