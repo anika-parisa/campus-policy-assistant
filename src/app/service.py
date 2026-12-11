@@ -13,13 +13,13 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from src.app.paraphrase import concept_terms, search_variants
+from src.app.paraphrase import FILLER, concept_terms, search_variants
 
 DISCLAIMER = "Research prototype, not official university advice. Verify the original document."
 STOP = set('a an and are as at be by can do does for from how i in is it of on or the this to was what when where which who will with you your my there me'.split())
 ROOT = Path(__file__).resolve().parents[2]
 WORD = re.compile(r"[a-zA-Z0-9]+")
-SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|(?=\n)|$)", re.M)
+SENTENCE = re.compile(r".+?(?:[!?]+(?=\s|$)|\.(?=\s+[A-Z]|$)(?<!\b[A-Z]\.)|\n|$)", re.M)
 
 # Search a wider set of BM25 passages before selecting evidence. The original
 # top-five cutoff frequently missed the relevant university policy entirely.
@@ -41,7 +41,7 @@ def _question_domain(question):
     # Students often omit "university" from natural follow-up questions.
     # Let the retriever decide on unclear questions instead of rejecting them here.
     # Short questions such as "Dorm fees?" and "Retake exams?" are valid.
-    if len(raw_words) >= 2 and (raw_words & ACADEMIC or
+    if len(raw_words) >= 1 and (raw_words & ACADEMIC or
                                 concept_terms(raw) & ACADEMIC):
         return "policy"
     if len(raw_words) >= 3:
@@ -80,9 +80,9 @@ def _anchor_coverage(question, sentence):
 
 def _question_kind(question):
     q = question.lower().strip()
-    if re.search(r"\b(when|deadline|date|how long)\b", q):
+    if re.search(r"\b(when|deadline|date|how long|what time|which months?)\b", q):
         return "when"
-    if re.search(r"\b(how much|how many|number of|cost|price|fee|fees|amount)\b", q):
+    if re.search(r"\b(how much|how many|number of|cost|price|amount|minimum score|passing grade)\b", q) or re.fullmatch(r"[\w\s]*(?:prices?|fees?|costs?)\??", q):
         return "quantity"
     if re.search(r"\b(how|steps|procedure|apply|register|submit)\b", q):
         return "procedure"
@@ -93,7 +93,7 @@ def _question_kind(question):
 
 def _sentence_usable(question, sentence):
     t = sentence["text"]
-    if len(t) < 20 or len(t) > 550:
+    if len(t) < 8 or len(t) > 800:
         return False
     if "http" in t and len(t) > 320:
         return False
@@ -102,12 +102,12 @@ def _sentence_usable(question, sentence):
         return bool(re.search(r"\b(\d{1,2}[:./-]\d{1,2}|20\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\b", t.lower()))
     if kind == "quantity":
         # Merely mentioning a fee does not provide a fee amount.
-        return bool(re.search(r"(?:\d|eur|€|free|no charge|waived|exempt)", t.lower()))
+        return bool(re.search(r"(?:\d|eur|€|\bfree\b|no charge|waived|exempt)", t.lower()))
     if kind == "yes_no":
         # Do not infer permission/denial from a mere topic mention.
         return bool(re.search(
             r"\b(can|cannot|may|must|allowed|permitted|prohibited|required|"
-            r"eligible|not|never|available|forbidden|non-refundable)\b",
+            r"eligible|not|never|available|forbidden|non-refundable|shall|need|accepted|accept)\b",
             t.lower()
         ))
     return True
@@ -125,7 +125,7 @@ def _stemmer():
 
 def terms(text):
     stemmer = _stemmer()
-    words = [t for t in concept_terms(text) if t not in STOP and len(t) > 1]
+    words = [t for t in concept_terms(text) if t not in (STOP | FILLER) and (len(t) > 1 or t.isdigit())]
     return {stemmer.stem(t) if stemmer else t for t in words}
 
 
@@ -163,20 +163,25 @@ def choose_sentence(question, passage_text):
     """Returns a verbatim extract with character offsets; semantic proof is not implied."""
     q = terms(question)
     best = None
-    for match in SENTENCE.finditer(passage_text):
-        raw = match.group()
+    matches = list(SENTENCE.finditer(passage_text))
+    spans = [(m.start(), m.end()) for m in matches]
+    # Adjacent sentences can supply the condition or value missing from a fragment.
+    spans += [(a.start(), b.end()) for a, b in zip(matches, matches[1:])
+              if b.end() - a.start() <= 800]
+    for span_start, span_end in spans:
+        raw = passage_text[span_start:span_end]
         stripped = raw.strip()
-        if not stripped or len(stripped) < 12:
+        if not stripped or len(stripped) < 8:
             continue
         if not _sentence_usable(question, {"text": stripped}):
             continue
-        start = match.start() + len(raw) - len(raw.lstrip())
+        start = span_start + len(raw) - len(raw.lstrip())
         end = start + len(stripped)
         shared = q & terms(stripped)
         if len(shared) < (1 if len(q) <= 2 else 2):
             continue
         score = len(shared) / max(len(q), 1)
-        candidate = (score, -start, stripped, start, end)
+        candidate = (score, -len(stripped), stripped, start, end)
         if best is None or candidate[:2] > best[:2]:
             best = candidate
     return None if best is None else dict(text=best[2], start=best[3], end=best[4], overlap=best[0])
@@ -228,7 +233,7 @@ def status():
     return {'retrieval_assets': retrieval_ready, 'classifier_assets': classifier_ready,
             'refusal_threshold_frozen': False,
             'refusal_tuning_available': config is not None,
-            'refusal_method': 'bm25_sentence_development_v4',
+            'refusal_method': 'bm25_concept_evidence_post_final_v5',
             'refusal_tuning_valid_for_current_rule': False}
 
 
@@ -327,68 +332,43 @@ def answer(question: str, k: int = 5) -> dict:
         return data
     if not options:
         data["status"] = "insufficient_evidence"
-        data["refusal_message"] = "I couldn't locate a clear answer in the indexed university documents."
+        data["refusal_message"] = _related_source_message(passages)
         return data
-    _, core_overlap, candidate, evidence = max(options, key=lambda x: x[0])
+    # Evaluate ALL candidate passages before refusing: a higher-ranked
+    # lexical match may fail the answer-type or specificity checks.
+    def supported(option):
+        _, coverage, cand, ev = option
+        anchors = _anchor_terms(question)
+        anchor_coverage = _anchor_coverage(question, cand["text"])
+        missing = anchors - terms(cand["text"])
+        # Unmatched concrete constraints cannot be justified by a high BM25
+        # score. A single missing term can change the requested entitlement.
+        if missing:
+            return False
+        if not _sentence_usable(question, cand):
+            return False
+        # A low absolute BM25 score is normal for short / paraphrased queries.
+        # Require much stronger concept coverage instead of the old hard score.
+        if coverage >= 0.80 and cand["overlap"] >= 0.75:
+            return ev["score"] > 0
+        # Longer queries may include terms located elsewhere in the source.
+        # Do not let generic topic words alone establish the answer.
+        return (bool(anchors) and anchor_coverage == 1.0
+                and coverage >= 0.60 and cand["overlap"] >= 0.60
+                and len(core & terms(ev["text"])) / len(core) >= 0.80
+                and ev["score"] >= 5)
+
+    accepted = [item for item in options if supported(item)]
+    if not accepted:
+        data["status"] = "insufficient_evidence"
+        data["refusal_message"] = _related_source_message(passages)
+        return data
+    _, core_overlap, candidate, evidence = max(accepted, key=lambda x: x[0])
     data.update({
         "candidate_score": evidence["score"],
         "candidate_overlap": round(candidate["overlap"], 4),
         "core_overlap": round(core_overlap, 4),
     })
-    # Retain the 30-case development baseline as a fallback. It accepted
-    # 14/25 answerable cases and refused all 5 labelled unanswerable ones.
-    # The later hard "anchor" filter caused unnecessary refusals, even when
-    # a high-scoring source contained a relevant policy statement.
-    confirmed = (
-        (evidence["score"] >= 18.5321
-         and candidate["overlap"] >= 0.30
-         and core_overlap >= 0.35)
-        # When a short question and the extract share all meaningful terms,
-        # the answer can be explicitly supported despite modest BM25 magnitude.
-        or (evidence["score"] >= 5
-            and candidate["overlap"] >= 0.80
-            and core_overlap >= 0.80
-            and _anchor_coverage(question, candidate["text"]) >= 0.80)
-    )
-    if not confirmed and legacy_options:
-        old_overlap, _, old_core, old_candidate, old_evidence = max(
-            legacy_options, key=lambda x: (x[0], x[1])
-        )
-        if (old_evidence["score"] >= 18.5321
-                and old_overlap >= 0.30 and old_core >= 0.25):
-            candidate, evidence, core_overlap = old_candidate, old_evidence, old_core
-            confirmed = True
-            data.update({
-                "candidate_score": evidence["score"],
-                "candidate_overlap": round(candidate["overlap"], 4),
-                "core_overlap": round(core_overlap, 4),
-            })
-    # A passage sharing broad university vocabulary is not proof of the
-    # specific requested service or entitlement. Require distinctive terms
-    # when only half the focused question vocabulary matches.
-    anchors = _anchor_terms(question)
-    if (confirmed and len(anchors) >= 2 and core_overlap <= 0.50
-            and _anchor_coverage(question, candidate["text"]) == 0.0):
-        confirmed = False
-
-    # Scores of expanded BM25 queries differ from original raw BM25 scores.
-    # Expansion can suggest candidate passages but cannot prove an answer.
-    if evidence.get("query_variant") == "vocabulary_expansion":
-        confirmed = (
-            candidate["overlap"] >= 0.65
-            and core_overlap >= 0.65
-            and _anchor_coverage(question, candidate["text"]) >= 0.60
-            and evidence["score"] > 0
-        )
-    # These are provisional development thresholds, NOT semantic proof.
-    if not confirmed:
-        data["status"] = "insufficient_evidence"
-        data["refusal_message"] = (
-            "I found university material on a related topic, but it doesn't "
-            "establish the specific answer. Please check the source documents "
-            "below or ask a more precise question."
-        )
-        return data
     # The cited answer must always be visible among the displayed passages,
     # even if it came from outside the five highest BM25 ranks.
     if not any(item["passage_id"] == evidence["passage_id"]
@@ -405,27 +385,37 @@ def answer(question: str, k: int = 5) -> dict:
     })
     return data
 
-def sample_questions(limit=14):
-    """Short and detailed student prompts; not pre-validated answers.
-
-    These are hand-written topics, not copied from the held-out questions.
-    The app may refuse if source support cannot be established.
-    """
+def sample_questions(limit=28):
+    """Illustrative student questions, not a curated answer key."""
     prompts = [
         "Dormitory prices?",
-        "Can I retake an exam?",
-        "How do I appeal a grade?",
+        "Exam retakes?",
+        "Grade appeals?",
+        "Tuition refunds?",
         "Scholarship requirements?",
-        "What is the application deadline?",
-        "Can I study remotely?",
+        "Internship rules?",
+        "AI usage rules?",
+        "Application deadlines?",
         "How do I apply for a dorm room?",
-        "Which English certificates are accepted?",
-        "Is there a tuition discount?",
-        "What documents do international applicants need?",
-        "If I fail an exam, how can I register for a retake?",
-        "How can a student appeal an admission decision?",
-        "How do I pay university tuition fees, and when are they due?",
-        "What are the rules for taking courses online during the semester?",
+        "What English certificates are accepted?",
+        "Can I get a tuition fee discount?",
+        "How do I register for an exam retake?",
+        "How are exchange credits recognised?",
+        "How do I apply for a residence permit?",
+        "What documents do I need to apply for admission?",
+        "How much does student accommodation cost?",
+        "What should I do if I disagree with my exam mark?",
+        "Can I use ChatGPT when writing a university assignment?",
+        "If I fail my exam, what are the rules for taking it again?",
+        "How can I get my tuition payments back if I cannot start my studies?",
+        "What happens to my study credits when I return from an exchange semester?",
+        "I am an international student applying for a bachelor's degree. Which documents do I need?",
+        "What are the rules for submitting and defending a final thesis?",
+        "How does the university recognise qualifications obtained in another country?",
+        "Does the university offer support for students with individual needs?",
+        "What is the university policy on academic dishonesty?",
+        "Does the university offer free pet insurance?",
+        "What will the weather be tomorrow?",
     ]
     return prompts[:max(0, limit)]
 
