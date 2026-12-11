@@ -60,3 +60,23 @@ def test_api_health_contains_tuning_readiness():
     response = client.get("/health")
     assert response.status_code == 200
     assert "refusal_tuning_available" in response.json()
+
+
+def test_out_of_scope_question_does_not_search_policy_corpus(monkeypatch):
+    def should_not_search():
+        raise AssertionError("Off-topic query must not load the policy retriever")
+    monkeypatch.setattr(service, "_retriever", should_not_search)
+    result = service.answer("What is the weather tomorrow?")
+    assert result["refused"]
+    assert result["status"] == "out_of_scope"
+    assert result["passages"] == []
+
+
+def test_unrelated_passage_is_not_presented_as_an_answer(monkeypatch):
+    monkeypatch.setattr(service, "_retriever", lambda: _Retriever([
+        _hit("Architecture students draw perspective sketches of buildings.", 21.0)
+    ]))
+    result = service.answer("How do I apply for a university dormitory?")
+    assert result["refused"]
+    assert result["answer"] == ""
+    assert result["citation"] is None
