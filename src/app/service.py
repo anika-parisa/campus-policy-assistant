@@ -45,6 +45,31 @@ def _focused_terms(text):
     return terms(text) - {(_stemmer().stem(x) if _stemmer() else x) for x in GENERIC}
 
 
+# Broad academic subject names are not evidence of a specific policy.
+TOPIC_TERMS = set(
+    "admission admissions application international student students university "
+    "college campus study studies academic semester examination exam exams grade "
+    "grading dormitory dormitories dorm housing accommodation tuition fee fees "
+    "scholarship visa residence permit policy rules programme program degree "
+    "course credits learning exchange".split()
+)
+NON_ANCHORS = set("free new private summer live living give provide offer require requirement compulsory".split())
+
+
+def _anchor_terms(question):
+    stemmer = _stemmer()
+    ignored = TOPIC_TERMS | NON_ANCHORS
+    ignored = {stemmer.stem(t) if stemmer else t for t in ignored}
+    return _focused_terms(question) - ignored
+
+
+def _anchor_coverage(question, sentence):
+    anchors = _anchor_terms(question)
+    if not anchors:
+        return 1.0
+    return len(anchors & terms(sentence)) / len(anchors)
+
+
 def _question_kind(question):
     q = question.lower().strip()
     if re.search(r"\b(when|deadline|date|how long)\b", q):
@@ -275,13 +300,19 @@ def answer(question: str, k: int = 5) -> dict:
     # Combine two conservative evidence paths. The original calibrated BM25
     # cutoff refused all five development unanswerable questions, while the
     # focused matching path prevents off-topic keyword coincidences.
-    strong_match = core_overlap >= (0.67 if len(core) <= 3 else 0.60)
+    anchor_match = _anchor_coverage(question, candidate["text"])
+    strong_match = (
+        core_overlap >= (0.67 if len(core) <= 3 else 0.60)
+        and anchor_match >= (1.0 if len(_anchor_terms(question)) <= 2 else 0.50)
+    )
     if not strong_match and legacy_options:
         old_overlap, _, old_core, old_candidate, old_evidence = max(
             legacy_options, key=lambda x: (x[0], x[1])
         )
+        old_anchor = _anchor_coverage(question, old_candidate["text"])
         if (old_evidence["score"] >= 18.5321
-                and old_overlap >= 0.30 and old_core >= 0.30):
+                and old_overlap >= 0.30 and old_core >= 0.30
+                and old_anchor >= (1.0 if len(_anchor_terms(question)) <= 2 else 0.50)):
             candidate, evidence, core_overlap = old_candidate, old_evidence, old_core
             strong_match = True
             data.update({
