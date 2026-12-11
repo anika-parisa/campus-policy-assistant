@@ -99,11 +99,28 @@ def safe_url(url):
 
 def answer_card(result):
     if result['refused']:
-        return ('<section class="result"><span class="tag warn">NO SUPPORTED ANSWER</span>'
-                '<h3>Evidence was not sufficient</h3>'
+        related = result.get('related_source') or {}
+        excerpt = result.get('related_excerpt')
+        url = safe_url(related.get('source_url'))
+        related_html = ''
+        if excerpt:
+            link = (
+                f'<a class="source-button" href="{url}" target="_blank" '
+                'rel="noopener noreferrer">Check original document</a>'
+                if url else ''
+            )
+            related_html = (
+                '<h3>Closest relevant university passage</h3>'
+                '<p class="smallnote">Context only — this excerpt is not a verified answer.</p>'
+                f'<p>{escape(excerpt)}</p>{link}'
+            )
+        return ('<section class="result"><span class="tag warn">ANSWER NOT VERIFIED</span>'
+                '<h3>Here is what I could find</h3>'
                 f'<p>{escape(result["refusal_message"])}</p>'
-                '<p class="smallnote">Refusal means CPA could not verify adequate evidence in its available sources. It does not prove that the information is unavailable elsewhere.</p></section>')
-    state = 'TUNING-CALIBRATED CANDIDATE · NOT FINAL' if result['status'] == 'candidate_tuning_calibrated' else 'PROVISIONAL CANDIDATE · NOT FINAL'
+                f'{related_html}'
+                '<p class="smallnote">The original policy document is the authoritative source. '
+                'CPA does not invent deadlines, eligibility or legal requirements.</p></section>')
+    state = 'SOURCE-BACKED EXTRACT · PROVISIONAL'
     cit = result['citation']
     url = safe_url(cit.get('source_url'))
     btn = f'<a class="source-button" href="{url}" target="_blank" rel="noopener noreferrer">Open original document ↗</a>' if url else ''
@@ -145,7 +162,7 @@ def meta_card(result):
             f'<p><strong>Question category:</strong> {escape(category)}{score}</p>'
             f'<p><strong>Status:</strong> {escape(result["evaluation_state"])}</p>'
             '<p class="smallnote">The matching score measures how strongly the search method matched text. '
-            'It is not the probability that the answer is correct. The refusal rule is calibrated on '
+            'It is not the probability that the answer is correct. The revised evidence rule needs recalibration on '
             'development questions only and cannot guarantee factual correctness.</p>'
             f'<p class="smallnote">{escape(DISCLAIMER)}</p></div>')
 
@@ -185,7 +202,7 @@ def build_app():
                     examples = gr.Dropdown(choices=sample_questions(), label='Or select a sample question', value=None, allow_custom_value=False, elem_id='question-examples', info='Includes classification examples and tuning-only refusal examples verified on the current system; no held-out final questions.')
                     gr.Markdown('<small>Choose a **Refusal example (tuning)** to see CPA withhold an answer when it cannot verify enough evidence. Refusal does not imply the information does not exist. The system may still make errors.</small>')
                     submit = gr.Button('SEARCH UNIVERSITY DOCUMENTS', elem_id='ask-button')
-                    gr.Markdown('The answer/refusal decision uses tuning-calibrated rules. Extracted answers remain unverified until the final manual evaluation.')
+                    gr.Markdown('Answer selection is provisional after retrieval improvements; extracted answers require manual evaluation against official sources.')
                 response = gr.HTML('<div class="result"><span class="tag neutral">READY</span><h3>Enter a question to begin.</h3></div>')
                 with gr.Accordion('Search results · passages and scores', open=False):
                     passages = gr.HTML('<div class="evidence">Search results will appear after a question is submitted.</div>')
