@@ -325,6 +325,14 @@ def answer(question: str, k: int = 5) -> dict:
                 "candidate_overlap": round(candidate["overlap"], 4),
                 "core_overlap": round(core_overlap, 4),
             })
+    # A passage sharing broad university vocabulary is not proof of the
+    # specific requested service or entitlement. Require distinctive terms
+    # when only half the focused question vocabulary matches.
+    anchors = _anchor_terms(question)
+    if (confirmed and len(anchors) >= 2 and core_overlap <= 0.50
+            and _anchor_coverage(question, candidate["text"]) < 0.50):
+        confirmed = False
+
     # These are provisional development thresholds, NOT semantic proof.
     if not confirmed:
         data["status"] = "insufficient_evidence"
