@@ -39,7 +39,7 @@ def test_actual_answer_payload_has_required_fields():
 def test_refusal_card_says_evidence_is_insufficient():
     card = answer_card({'refused': True, 'refusal_message':
                         'No sufficiently supported source.', 'status': 'refused'})
-    assert 'ANSWER NOT VERIFIED' in card
+    assert 'NO CONFIRMED POLICY ANSWER' in card
     assert 'No sufficiently supported source' in card
 
 
