@@ -8,25 +8,66 @@ VILNIUS TECH | FMISB21501 — Text and Natural Language Processing
 
 The pastel-teal, sage, cream and yellow Gradio interface is hosted on Render from the `anika-app-deployment` branch. This is a **research prototype**. A candidate sentence is extracted from real public university passages obtained through Kevser's updated fixed/stemmed BM25 index. A candidate answer is not a verified correct answer.
 
-Daria's saved TF-IDF intent classifier is integrated alongside the selected BM25 retrieval index. A conservative answer/refusal rule has been selected using the 30 tuning questions; its held-out final evaluation remains pending. The second classifier's final test results have not yet been verified. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
+Daria's saved TF-IDF intent classifier is integrated alongside the selected BM25 retrieval index. The provisional source-evidence rule is under development; its held-out end-to-end final evaluation remains pending. The second classifier's final test results have not yet been verified. A visible academic disclaimer is included. This deployment is not official university advice. Free-tier hosting may become temporarily idle and require a cold start.
 
-## Refusal: what the application does itself
+## Required extractive baseline and current evaluation state
 
-The model components return a **question category** (trained TF-IDF classifier) and **five document passages** (selected fixed/stem BM25 index). The application independently chooses a verbatim sentence from those passages, preserves character offsets and source links, and may **refuse** if no suitable sentence exists or if the selected sentence's retrieval score and query-term overlap fail the tuning-calibrated rule. The candidate is not a verified factual answer; classification confidence and BM25 scores are not correctness probabilities.
+The official baseline preserves Daria's saved TF-IDF classifier, Kevser's
+selected fixed/stem BM25 retrieval interface, Anika's source-backed sentence
+extraction/refusal, FastAPI and Gradio. Classification and BM25 scores are **not**
+probabilities that an answer is correct. The current source-overlap-v3 refusal
+rule remains **provisional** and requires human verification.
 
-This development rule was selected using only **30 retrieval-tuning questions** (25 labelled answerable and five labelled unanswerable): **BM25 candidate score >= 18.5321 and sentence-term overlap >= 0.30**. It accepted **14/25 answerable** and refused **5/5 unanswerable** tuning questions. These are counts of answer/refusal decisions against labels, **not final answer accuracy or evidence support metrics**; 11 answerable questions were also refused.
+Last confirmed development-only diagnostics (not final accuracy):
+11 of 25 answerable tuning questions produced extracts; all 5 labelled
+unanswerable tuning questions were refused. These are decision counts,
+not independently verified correctness or source-support rates.
+The mandatory held-out 30-question **end-to-end answer evaluation** has not
+been run or manually rated in this branch. Kevser's separate final retrieval
+experiment has been executed on her own retrieval branch; do not confuse those
+two evaluations.
 
-The **Ask a question** dropdown automatically shows only unanswerable tuning questions that the currently integrated service actually refuses. These examples are intentionally outside the held-out final test. An example refusal does not establish that the policy information does not exist.
-
-Reproduce the tuning results from a fresh clone after bootstrapping:
+Development verification (no held-out questions):
 
 ```bash
 python -m src.app.calibrate_refusal
 python -m src.app.benchmark
-python -m pytest -q tests/test_app_step2.py tests/test_integration.py tests/test_classifier_integration.py tests/test_refusal_integration.py
+python -m pytest -q
 ```
 
-The calibration writes `models/answering/refusal_tuning.json`, `results/answering/refusal_threshold_candidates.csv` and `results/answering/refusal_tuning_diagnostics.csv`. The real 50-question CPU benchmark writes `results/deployment/cpu_latency.csv` and a JSON summary. Both scripts use development data only. **Do not reselect thresholds after inspecting held-out final results.**
+**After** integrating both teammates' reviewed branches, validating the
+refusal trade-off on development questions, and obtaining human approval
+of the frozen configuration, create the baseline fingerprint manifest.
+This first command does not evaluate held-out questions:
+
+```bash
+python -m src.app.final_evaluation --freeze-baseline --attest-reviewed
+```
+
+Then run the protected end-to-end evaluation **once**:
+
+```bash
+python -m src.app.final_evaluation --confirm-freeze
+```
+
+The second command exports `results/answering/final_manual_rating_template.csv`.
+Anika must independently review all 30 responses and evidence and record
+**correct+supported**, **correct+unsupported**, **wrong**, or
+**correctly refused**. Save the original output and manual counts.
+Do not retune on the held-out results; do not commit a completed test until
+the selected configuration is final. A freeze fingerprint check prevents
+silent modifications to the baseline before that one-time export.
+
+## Optional experimental generation (not part of baseline)
+
+`src/app/optional_generation.py` implements a separate CPU-only
+FLAN-T5-small wording experiment. It can reword **only an already accepted
+cited extract**; it never replaces Daria's classifier, Kevser's retrieval,
+Anika's refusal, or the baseline answer. It is not enabled on Render and
+requires separate model dependencies. See
+[optional generation instructions](docs/OPTIONAL_GENERATION.md).
+The model's output still needs human review. The required 30 final ratings
+must be for the original extractive baseline only.
 
 ## Application and source code
 
@@ -63,7 +104,7 @@ Then open `http://127.0.0.1:8000/docs`.
 
 ## Remaining academic tasks
 
-Daria's saved TF-IDF classifier has been integrated and smoke-tested; the classification experiment results and second classifier still require final verification. Kevser's selected fixed/stem retrieval system and final retrieval metrics are available; she is completing residual gold-review documentation. A refusal decision rule was calibrated on 30 retrieval-tuning questions only. The final held-out application evaluation and 30 manual answer ratings must occur only after the integrated system is frozen. The team's model/data cards, reproducibility checks, four-page report, CPU benchmark and three-minute backup recording must also be completed and documented.
+Daria's saved TF-IDF classifier has been integrated and smoke-tested; the classification experiment results and second classifier still require final verification. Kevser's selected fixed/stem retrieval system and final retrieval metrics are available; she is completing residual gold-review documentation. A provisional answer/refusal rule has been tested on the 30 retrieval-tuning questions and still requires independent validation before freezing. The final held-out application evaluation and 30 manual answer ratings must occur only after the integrated system is frozen. The team's model/data cards, reproducibility checks, four-page report, CPU benchmark and three-minute backup recording must also be completed and documented.
 
 ## Contribution and AI-use disclosure
 
