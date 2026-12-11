@@ -13,7 +13,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from src.app.paraphrase import FILLER, concept_terms, search_variants
+from src.app.paraphrase import FILLER, concept_terms, normalized_text, search_variants
 
 DISCLAIMER = "Research prototype, not official university advice. Verify the original document."
 STOP = set('a an and are as at be by can do does for from how i in is it of on or the this to was what when where which who will with you your my there me'.split())
@@ -61,13 +61,13 @@ TOPIC_TERMS = set(
     "scholarship visa residence permit policy rules programme program degree "
     "course credits learning exchange".split()
 )
-NON_ANCHORS = set("free new private summer live living give provide offer require requirement compulsory".split())
+NON_ANCHORS = set("live living give provide offer require requirement".split())
 
 
 def _anchor_terms(question):
     stemmer = _stemmer()
     ignored = TOPIC_TERMS | NON_ANCHORS
-    ignored = {stemmer.stem(t) if stemmer else t for t in ignored}
+    ignored = terms(" ".join(ignored))
     return _focused_terms(question) - ignored
 
 
@@ -79,10 +79,13 @@ def _anchor_coverage(question, sentence):
 
 
 def _question_kind(question):
-    q = question.lower().strip()
+    q = normalized_text(question).strip()
     if re.search(r"\b(when|deadline|date|how long|what time|which months?)\b", q):
         return "when"
-    if re.search(r"\b(how much|how many|number of|cost|price|amount|minimum score|passing grade)\b", q) or re.fullmatch(r"[\w\s]*(?:prices?|fees?|costs?)\??", q):
+    if re.search(r"\b(how much|cost|price|amount|rent)\b", q) or re.fullmatch(r"[\w\s]*(?:prices?|fees?|costs?)\??", q):
+        if not re.search(r"\b(discount|refund|pay less|waiv\w*)\b", q):
+            return "money"
+    if re.search(r"\b(how many|number of|minimum score|passing grade|maximum|minimum)\b", q):
         return "quantity"
     if re.search(r"\b(how|steps|procedure|apply|register|submit)\b", q):
         return "procedure"
@@ -100,9 +103,20 @@ def _sentence_usable(question, sentence):
     kind = _question_kind(question)
     if kind == "when":
         return bool(re.search(r"\b(\d{1,2}[:./-]\d{1,2}|20\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\b", t.lower()))
+    if kind == "money":
+        # A section number or a year is not a monetary answer.
+        has_amount = bool(re.search(r"(?:\b\d[\d., ]*\s*(?:eur(?:os?)?\b|€)|(?:€|\beur\b)\s*\d|\bfree of charge\b|\bno charge\b|\bfree\b)", t.lower()))
+        if not has_amount:
+            return False
+        # A refundable deposit is not the price of accommodation.
+        qconcepts = concept_terms(question)
+        tconcepts = concept_terms(t)
+        if "dormitory" in qconcepts and "deposit" not in qconcepts:
+            if "deposit" in tconcepts and not ({"rent", "month", "monthly", "night", "daily"} & tconcepts):
+                return False
+        return True
     if kind == "quantity":
-        # Merely mentioning a fee does not provide a fee amount.
-        return bool(re.search(r"(?:\d|eur|€|\bfree\b|no charge|waived|exempt)", t.lower()))
+        return bool(re.search(r"\d", t))
     if kind == "yes_no":
         # Do not infer permission/denial from a mere topic mention.
         return bool(re.search(
@@ -159,10 +173,11 @@ def _related_source_message(passages):
     )
 
 
-def choose_sentence(question, passage_text):
-    """Returns a verbatim extract with character offsets; semantic proof is not implied."""
-    q = terms(question)
-    best = None
+def _candidate_spans(question, passage_text):
+    """Enumerate verbatim candidates, including adjacent context, without generating text."""
+    q = _focused_terms(question)
+    if not q:
+        return
     matches = list(SENTENCE.finditer(passage_text))
     spans = [(m.start(), m.end()) for m in matches]
     # Adjacent sentences can supply the condition or value missing from a fragment.
@@ -181,10 +196,13 @@ def choose_sentence(question, passage_text):
         if len(shared) < (1 if len(q) <= 2 else 2):
             continue
         score = len(shared) / max(len(q), 1)
-        candidate = (score, -len(stripped), stripped, start, end)
-        if best is None or candidate[:2] > best[:2]:
-            best = candidate
-    return None if best is None else dict(text=best[2], start=best[3], end=best[4], overlap=best[0])
+        yield dict(text=stripped, start=start, end=end, overlap=score)
+
+
+def choose_sentence(question, passage_text):
+    """Return the best candidate for compatibility with the original API."""
+    return max(_candidate_spans(question, passage_text),
+               key=lambda c: (c["overlap"], -len(c["text"])), default=None)
 
 
 def _intent(question):
@@ -266,7 +284,7 @@ def answer(question: str, k: int = 5) -> dict:
             'citation': None, 'highlight': None, 'intent': _intent(question),
             'passages': [], 'disclaimer': DISCLAIMER,
             'status': 'unavailable', 'threshold': config,
-            'evaluation_state': 'SOURCE-EXTRACT PROTOTYPE — manual semantic review required'}
+            'evaluation_state': 'V2 POST-EVALUATION — source extracts; correctness not independently validated'}
     if domain != "policy":
         data["status"] = domain
         data["refusal_message"] = (
@@ -284,7 +302,6 @@ def answer(question: str, k: int = 5) -> dict:
         return data
     passages = []
     options = []
-    legacy_options = []
     core = _focused_terms(question)
     if not core:
         data["status"] = "insufficient_question"
@@ -308,21 +325,17 @@ def answer(question: str, k: int = 5) -> dict:
         title_score = _title_overlap(question, passage)
         passage["title_overlap"] = round(title_score, 4)
         passages.append(passage)
-        candidate = choose_sentence(question, p.text)
-        if candidate is None or not _sentence_usable(question, candidate):
-            continue
-        sentence_words = terms(candidate["text"])
         passage_words = terms(p.text)
-        core_in_sentence = len(core & sentence_words) / len(core)
         core_in_passage = len(core & passage_words) / len(core)
-        candidate["core_overlap"] = core_in_sentence
-        # A document can be relevant yet contain an unrelated sentence. Both
-        # must match the specific question terms, not just common student words.
-        relevance = (0.65 * core_in_sentence + 0.15 * core_in_passage
-                     + 0.15 * title_score + 0.05 / (rank + 1))
-        options.append((relevance, core_in_sentence, candidate, passage))
-        if query_index == 0 and rank < 5:
-            legacy_options.append((candidate["overlap"], -rank, core_in_sentence, candidate, passage))
+        # Test all spans in each candidate passage, not only its top sentence.
+        for candidate in _candidate_spans(question, p.text):
+            sentence_words = terms(candidate["text"])
+            core_in_sentence = len(core & sentence_words) / len(core)
+            candidate["core_overlap"] = core_in_sentence
+            relevance = (0.72 * core_in_sentence + 0.12 * core_in_passage
+                         + 0.10 * title_score + 0.06 / (rank + 1)
+                         - 0.015 * len(candidate["text"]) / 800)
+            options.append((relevance, core_in_sentence, candidate, passage))
     data["passages"] = sorted(
         passages, key=lambda x: (x["title_overlap"], x["score"]), reverse=True
     )[:max(5, k)]
@@ -340,7 +353,8 @@ def answer(question: str, k: int = 5) -> dict:
         _, coverage, cand, ev = option
         anchors = _anchor_terms(question)
         anchor_coverage = _anchor_coverage(question, cand["text"])
-        missing = anchors - terms(cand["text"])
+        candidate_terms = terms(cand["text"])
+        missing = anchors - candidate_terms
         # Unmatched concrete constraints cannot be justified by a high BM25
         # score. A single missing term can change the requested entitlement.
         if missing:
@@ -350,6 +364,9 @@ def answer(question: str, k: int = 5) -> dict:
         # A low absolute BM25 score is normal for short / paraphrased queries.
         # Require much stronger concept coverage instead of the old hard score.
         if coverage >= 0.80 and cand["overlap"] >= 0.75:
+            # Very broad one-word queries are better served by source links.
+            if len(core) == 1 and _question_kind(question) == "general":
+                return False
             return ev["score"] > 0
         # Longer queries may include terms located elsewhere in the source.
         # Do not let generic topic words alone establish the answer.
@@ -371,9 +388,11 @@ def answer(question: str, k: int = 5) -> dict:
     })
     # The cited answer must always be visible among the displayed passages,
     # even if it came from outside the five highest BM25 ranks.
-    if not any(item["passage_id"] == evidence["passage_id"]
-               for item in data["passages"]):
-        data["passages"] = [evidence] + data["passages"][:max(5, k)-1]
+    data["passages"] = [evidence] + [
+        p for p in data["passages"]
+        if (p["document_id"], p["passage_id"]) !=
+           (evidence["document_id"], evidence["passage_id"])
+    ][:max(5, k)-1]
     data.update({
         "answer": candidate["text"],
         "refused": False,
