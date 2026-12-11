@@ -60,7 +60,8 @@ def main() -> None:
          'tests/test_optional_generation.py',
          'tests/test_final_evaluation_guard.py',
          'tests/test_retrieval_restore_preserves_existing.py',
-         'tests/test_final_ratings_synthetic.py'],
+         'tests/test_final_ratings_synthetic.py',
+         'tests/test_paraphrase_safe.py'],
         cwd=str(ROOT),
     )
     print('Integrated application and refusal regression tests passed.')
