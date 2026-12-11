@@ -69,6 +69,12 @@ def main() -> None:
     if not sample.category or sample.confidence is None or not 0 <= sample.confidence <= 1:
         raise RuntimeError("The classifier did not produce a valid category and score.")
     print("Selected retrieval assets and trained classifier restored and verified.")
+    # Reproducible, development-only calibration; never accesses held-out questions.
+    from src.app.calibrate_refusal import main as calibrate_refusal
+    calibration = calibrate_refusal()
+    if calibration['calibration_split'] != 'retrieval_tuning':
+        raise RuntimeError('Refusal calibration used a non-tuning split.')
+    print("Refusal tuning complete; final manual evaluation remains pending.")
 
 
 if __name__ == "__main__":
