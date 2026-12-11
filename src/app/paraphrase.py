@@ -14,6 +14,7 @@ CONCEPTS = {
     "retake": ("retake", "retakes", "retaking", "resit", "resits", "resitting", "repeat"),
     "examination": ("exam", "exams", "examination", "examinations", "test", "tests"),
     "tuition": ("tuition", "tuitionfee", "studyfee"),
+    "price": ("price", "prices", "cost", "costs", "charge", "charges"),
     "scholarship": ("scholarship", "scholarships", "bursary", "bursaries", "grant", "grants"),
     "appeal": ("appeal", "appeals", "appealing", "contest"),
     "application": ("apply", "applying", "application", "applications", "applicant", "applicants"),
