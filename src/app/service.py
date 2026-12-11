@@ -13,6 +13,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from src.app.paraphrase import concept_terms, search_variants
+
 DISCLAIMER = "Research prototype, not official university advice. Verify the original document."
 STOP = set('a an and are as at be by can do does for from how i in is it of on or the this to was what when where which who will with you your my there me'.split())
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +40,10 @@ def _question_domain(question):
         return "out_of_scope"
     # Students often omit "university" from natural follow-up questions.
     # Let the retriever decide on unclear questions instead of rejecting them here.
+    # Short questions such as "Dorm fees?" and "Retake exams?" are valid.
+    if len(raw_words) >= 2 and (raw_words & ACADEMIC or
+                                concept_terms(raw) & ACADEMIC):
+        return "policy"
     if len(raw_words) >= 3:
         return "policy"
     return "out_of_scope"
@@ -76,10 +82,12 @@ def _question_kind(question):
     q = question.lower().strip()
     if re.search(r"\b(when|deadline|date|how long)\b", q):
         return "when"
-    if re.search(r"\b(how much|cost|price|fee|amount)\b", q):
+    if re.search(r"\b(how much|how many|number of|cost|price|fee|fees|amount)\b", q):
         return "quantity"
     if re.search(r"\b(how|steps|procedure|apply|register|submit)\b", q):
         return "procedure"
+    if re.match(r"^(can|could|may|is|are|do|does|must|should|will)\b", q):
+        return "yes_no"
     return "general"
 
 
@@ -93,7 +101,15 @@ def _sentence_usable(question, sentence):
     if kind == "when":
         return bool(re.search(r"\b(\d{1,2}[:./-]\d{1,2}|20\d{2}|january|february|march|april|may|june|july|august|september|october|november|december|day|month|week|semester|deadline|before|after)\b", t.lower()))
     if kind == "quantity":
-        return bool(re.search(r"(?:\d|eur|€|credit|ects|free|cost|tuition|fee)", t.lower()))
+        # Merely mentioning a fee does not provide a fee amount.
+        return bool(re.search(r"(?:\d|eur|€|free|no charge|waived|exempt)", t.lower()))
+    if kind == "yes_no":
+        # Do not infer permission/denial from a mere topic mention.
+        return bool(re.search(
+            r"\b(can|cannot|may|must|allowed|permitted|prohibited|required|"
+            r"eligible|not|never|available|forbidden|non-refundable)\b",
+            t.lower()
+        ))
     return True
 
 
@@ -109,7 +125,7 @@ def _stemmer():
 
 def terms(text):
     stemmer = _stemmer()
-    words = [t for t in WORD.findall(text.lower()) if t not in STOP and len(t) > 1]
+    words = [t for t in concept_terms(text) if t not in STOP and len(t) > 1]
     return {stemmer.stem(t) if stemmer else t for t in words}
 
 
@@ -151,6 +167,8 @@ def choose_sentence(question, passage_text):
         raw = match.group()
         stripped = raw.strip()
         if not stripped or len(stripped) < 12:
+            continue
+        if not _sentence_usable(question, {"text": stripped}):
             continue
         start = match.start() + len(raw) - len(raw.lstrip())
         end = start + len(stripped)
@@ -214,6 +232,25 @@ def status():
             'refusal_tuning_valid_for_current_rule': False}
 
 
+def _retrieved_hits(question, k):
+    """Retrieve original phrasing first, then a constrained synonym expansion."""
+    retriever = _retriever()
+    queries = search_variants(question)
+    original = retriever.search(queries[0], k=max(k, EVIDENCE_SEARCH_K))
+    merged = []
+    seen = set()
+    for query_index, hits in enumerate(
+        [original] + [retriever.search(q, k=EVIDENCE_SEARCH_K // 2)
+                      for q in queries[1:]]
+    ):
+        for hit in hits:
+            key = (hit.passage.document_id, hit.passage.passage_id)
+            if key not in seen:
+                merged.append((hit, query_index))
+                seen.add(key)
+    return merged
+
+
 def answer(question: str, k: int = 5) -> dict:
     question = (question or '').strip()
     if not question:
@@ -236,7 +273,7 @@ def answer(question: str, k: int = 5) -> dict:
         )
         return data
     try:
-        hits = _retriever().search(question, k=max(k, EVIDENCE_SEARCH_K))
+        hits = _retrieved_hits(question, k)
     except (FileNotFoundError, ImportError, OSError, ModuleNotFoundError) as exc:
         data['refusal_message'] = f'Retrieval assets could not be loaded ({type(exc).__name__}).'
         return data
@@ -248,7 +285,7 @@ def answer(question: str, k: int = 5) -> dict:
         data["status"] = "insufficient_question"
         data["refusal_message"] = "Please specify the policy topic (for example, admissions, housing, exams, or tuition)."
         return data
-    for rank, hit in enumerate(hits):
+    for rank, (hit, query_index) in enumerate(hits):
         p = hit.passage
         score = float(hit.score)
         if not math.isfinite(score) or score <= 0:
@@ -261,6 +298,7 @@ def answer(question: str, k: int = 5) -> dict:
             "text": p.text,
             "score": round(score, 4),
             "rank": rank + 1,
+            "query_variant": "original" if query_index == 0 else "vocabulary_expansion",
         }
         title_score = _title_overlap(question, passage)
         passage["title_overlap"] = round(title_score, 4)
@@ -278,7 +316,7 @@ def answer(question: str, k: int = 5) -> dict:
         relevance = (0.65 * core_in_sentence + 0.15 * core_in_passage
                      + 0.15 * title_score + 0.05 / (rank + 1))
         options.append((relevance, core_in_sentence, candidate, passage))
-        if rank < 5:
+        if query_index == 0 and rank < 5:
             legacy_options.append((candidate["overlap"], -rank, core_in_sentence, candidate, passage))
     data["passages"] = sorted(
         passages, key=lambda x: (x["title_overlap"], x["score"]), reverse=True
@@ -333,6 +371,15 @@ def answer(question: str, k: int = 5) -> dict:
             and _anchor_coverage(question, candidate["text"]) == 0.0):
         confirmed = False
 
+    # Scores of expanded BM25 queries differ from original raw BM25 scores.
+    # Expansion can suggest candidate passages but cannot prove an answer.
+    if evidence.get("query_variant") == "vocabulary_expansion":
+        confirmed = (
+            candidate["overlap"] >= 0.65
+            and core_overlap >= 0.65
+            and _anchor_coverage(question, candidate["text"]) >= 0.60
+            and evidence["score"] > 0
+        )
     # These are provisional development thresholds, NOT semantic proof.
     if not confirmed:
         data["status"] = "insufficient_evidence"
@@ -359,55 +406,28 @@ def answer(question: str, k: int = 5) -> dict:
     return data
 
 def sample_questions(limit=14):
-    """Show answerable *development* examples that currently yield real extracts.
+    """Short and detailed student prompts; not pre-validated answers.
 
-    Never use held-out questions or any gold evidence as inference input.
+    These are hand-written topics, not copied from the held-out questions.
+    The app may refuse if source support cannot be established.
     """
-    path = ROOT / "data" / "questions.csv"
-    if not path.is_file():
-        path = ROOT / "questions_team.csv"
-    if not path.is_file():
-        return []
-    with path.open(encoding="utf-8-sig", newline="") as file:
-        rows = list(csv.DictReader(file))
-    result = []
-    accepted_topics = set()
-    for row in rows:
-        if row.get("set_split") != "retrieval_tuning":
-            continue
-        if row.get("type") == "unanswerable":
-            continue
-        question = row.get("question", "")
-        if not question:
-            continue
-        try:
-            finding = answer(question)
-        except (RuntimeError, ValueError, OSError):
-            continue
-        if finding.get("refused") or not finding.get("citation"):
-            continue
-        category = row.get("intent") or "policy"
-        if category not in accepted_topics:
-            result.append(f"Answer example (development) · {question}")
-            accepted_topics.add(category)
-        if len(result) >= min(limit - 4, 9):
-            break
-    for row in rows:
-        if row.get("set_split") != "retrieval_tuning":
-            continue
-        if row.get("type") != "unanswerable":
-            continue
-        question = row.get("question") or ""
-        if not question:
-            continue
-        try:
-            if answer(question).get("refused"):
-                result.append(f"Refusal example (development) · {question}")
-        except (RuntimeError, ValueError, OSError):
-            continue
-        if len(result) >= limit:
-            break
-    return result[:limit]
+    prompts = [
+        "Dormitory prices?",
+        "Can I retake an exam?",
+        "How do I appeal a grade?",
+        "Scholarship requirements?",
+        "What is the application deadline?",
+        "Can I study remotely?",
+        "How do I apply for a dorm room?",
+        "Which English certificates are accepted?",
+        "Is there a tuition discount?",
+        "What documents do international applicants need?",
+        "If I fail an exam, how can I register for a retake?",
+        "How can a student appeal an admission decision?",
+        "How do I pay university tuition fees, and when are they due?",
+        "What are the rules for taking courses online during the semester?",
+    ]
+    return prompts[:max(0, limit)]
 
 def source_list():
     path = ROOT / 'data' / 'sources.csv'
