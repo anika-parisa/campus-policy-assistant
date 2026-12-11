@@ -68,6 +68,8 @@ Recall@3 improved by 12 percentage points, demonstrating the benefit of preproce
 
 ### Limitations
 
+Question D-059 was identified as a gold-evidence mapping failure during tuning. The expected evidence from DOC-009 could not be matched exactly within the indexed chunks. This case was retained as a retrieval failure to preserve the original evaluation results. The underlying cause may involve evidence annotation, text extraction or chunk boundaries.
+
 BM25 depends on lexical overlap and may struggle with synonyms, paraphrased questions and differences between student language and formal university terminology. Chunk boundaries and gold-evidence mapping can also affect measured retrieval performance.
 
 Retrieval scores alone do not guarantee that a question is answerable.
