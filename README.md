@@ -50,10 +50,10 @@ threshold was **not formally validated**.
 - [Anika Colab evaluation guide](docs/ANIKA_FINAL_EVALUATION_GUIDE.md)
 
 **Merge status:** The application [pull request #2](https://github.com/anika-parisa/campus-policy-assistant/pull/2)
-is a draft; Daria's [PR #1](https://github.com/anika-parisa/campus-policy-assistant/pull/1)
+was merged into `main` on 11 December 2026. Daria's [PR #1](https://github.com/anika-parisa/campus-policy-assistant/pull/1)
 and Kevser's [PR #3](https://github.com/anika-parisa/campus-policy-assistant/pull/3)
-require cross-branch reconciliation, integration tests, and frozen-build
-traceability before the complete project should be merged into `main`.
+remain open. Their overlapping work requires cross-branch reconciliation,
+integration tests, and frozen-build traceability before further integration.
 
 ## Required extractive baseline and current evaluation state
 
